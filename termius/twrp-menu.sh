@@ -148,9 +148,14 @@ run_inside() {
         grep -rl "Team Win Recovery Project" bootable/recovery/ | xargs sed -i 's/Team Win Recovery Project/Recovery Project™/g'
         ok "Nama TWRP diganti \"Recovery Project™\""
     fi
-    # sama dengan workflow: log merah "harmless" setelah flash ROM (mount super VAB) -> recovery.log
+    # sama dengan workflow: TANPA log merah di TWRP.
+    #  - error mount "harmless" setelah flash ROM (super VAB) -> recovery.log
+    #  - system/system_ext/product/vendor_dlkm erofs: mount coba ext4 lalu erofs
+    #    (penyebab "Failed to mount ... (Invalid argument)")
+    #  - error lain tampil warna biasa dengan awalan "Error: " (bukan merah)
     if [ -f "$DEVICE_PATH/patches/twrp_quiet_logs.py" ]; then
-        python3 "$DEVICE_PATH/patches/twrp_quiet_logs.py" bootable/recovery && ok "Log merah harmless dipindah ke recovery.log"
+        python3 "$DEVICE_PATH/patches/twrp_quiet_logs.py" bootable/recovery \
+            && ok "Log merah dihapus: $(grep -l 'ingres-quiet' bootable/recovery/partitionmanager.cpp bootable/recovery/partition.cpp bootable/recovery/gui/console.cpp 2>/dev/null | wc -l)/3 file terpasang"
     fi
 
     info "Build recovery.img (lunch $PRODUCT-eng)"
