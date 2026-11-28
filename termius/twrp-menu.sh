@@ -157,6 +157,10 @@ run_inside() {
         python3 "$DEVICE_PATH/patches/twrp_quiet_logs.py" bootable/recovery \
             && ok "Log merah dihapus: $(grep -l 'ingres-quiet' bootable/recovery/partitionmanager.cpp bootable/recovery/partition.cpp bootable/recovery/gui/console.cpp 2>/dev/null | wc -l)/3 file terpasang"
     fi
+    # tema Monet Hijau (sama dengan WebUI modul kingD2N): warna ui.xml + gambar hijau
+    if [ -f "$DEVICE_PATH/patches/twrp_theme_monet.py" ]; then
+        python3 "$DEVICE_PATH/patches/twrp_theme_monet.py" bootable/recovery && ok "Tema Monet Hijau terpasang"
+    fi
 
     info "Build recovery.img (lunch $PRODUCT-eng)"
     set +u
