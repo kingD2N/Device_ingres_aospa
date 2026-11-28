@@ -161,6 +161,15 @@ run_inside() {
     if [ -f "$DEVICE_PATH/patches/twrp_theme_monet.py" ]; then
         python3 "$DEVICE_PATH/patches/twrp_theme_monet.py" bootable/recovery && ok "Tema Monet Hijau terpasang"
     fi
+    # menu Efek Haptic (porting OFOX): kode menu + HAL qcom vibrator untuk motor awinic ingres
+    if [ -f "$DEVICE_PATH/patches/twrp_haptic_effects.py" ]; then
+        hfx_out=$(python3 "$DEVICE_PATH/patches/twrp_haptic_effects.py" . 2>&1)
+        echo "$hfx_out"
+        case "$hfx_out" in
+            *"Haptic: menu Efek Haptic"*) ok "Menu Efek Haptic terpasang" ;;
+            *) warn "Menu Efek Haptic tidak terpasang (lihat pesan di atas), TWRP tetap dibuild" ;;
+        esac
+    fi
 
     info "Build recovery.img (lunch $PRODUCT-eng)"
     set +u
