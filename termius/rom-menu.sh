@@ -12,6 +12,7 @@
 #   bash <(curl -fsSL .../rom-menu.sh) twrp            # build TWRP (twrp-menu.sh: build/sync/status/stop/upload)
 #   bash <(curl -fsSL .../rom-menu.sh) ofox            # build OrangeFox (menu manifest/branch/varian/patch)
 #   bash <(curl -fsSL .../rom-menu.sh) kernel          # menu build kernel (kernel-menu.sh)
+#   bash <(curl -fsSL .../rom-menu.sh) cek-kernel      # cek versi kernel hasil build ROM (cek-kernel.sh)
 #
 # Pembaruan otomatis:
 #  - Menu ini dan script build ROM selalu diunduh versi terbaru dari GitHub.
@@ -118,6 +119,7 @@ pick_rom() {
     echo "   0) Lihat semua build yang sedang berjalan" >&2
     echo "   k) Kunci tanda tangan: cek / backup / pulihkan" >&2
     echo "   d) Ruang disk & folder ROM di server" >&2
+    echo "   v) Cek versi kernel hasil build ROM" >&2
     echo "${c_in}== Kernel ==${c_0}" >&2
     echo "  kr) Build kernel (Melt / LineageOS 24 / Stock HyperOS / Avalon / Linux 6.6)" >&2
     echo "${c_in}== Recovery ==${c_0}" >&2
@@ -131,6 +133,7 @@ pick_rom() {
         of|OF|ofox|orangefox) echo ofox; return 0 ;;
         k|K) echo tools:kunci; return 0 ;;
         d|D) echo tools:disk; return 0 ;;
+        v|V) echo kcek; return 0 ;;
     esac
     [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#ROMS[@]} ] || die "Pilihan ROM tidak ada"
     echo "${ROMS[$((n - 1))]}"
@@ -153,6 +156,7 @@ pick_action() {
 args=()
 extra=""
 STATUS_URL="$RAW/Device_ingres_aospa/main/termius/build-status.sh"
+KCEK_URL="$RAW/Device_ingres_aospa/main/termius/cek-kernel.sh"
 TOOLS_URL="$RAW/Device_ingres_aospa/main/termius/server-tools.sh"
 KERNEL_URL="$RAW/Device_ingres_aospa/main/termius/kernel-menu.sh"
 TWRP_URL="$RAW/Device_ingres_aospa/main/termius/twrp-menu.sh"
@@ -185,6 +189,7 @@ tools() {
 case "${1:-}" in
     status) exec bash <(curl -fsSL "$STATUS_URL?$(date +%s)") ;;
     live)   exec bash <(curl -fsSL "$STATUS_URL?$(date +%s)") w ;;
+    cek-kernel|kcek|versi) shift; exec bash <(curl -fsSL "$KCEK_URL?$(date +%s)") "$@" ;;
     kunci|keys|backup|pulihkan|restore|disk|cekttd|cek-ttd) tools "$@" ;;
     kernel|kr) shift; exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") "$@" ;;
     twrp|tw) shift; exec bash <(curl -fsSL "$TWRP_URL?$(date +%s)") "$@" ;;
@@ -199,6 +204,7 @@ if [ $# -ge 1 ]; then
 else
     rom=$(pick_rom) || exit 1
     [ "$rom" = status ] && exec bash <(curl -fsSL "$STATUS_URL?$(date +%s)")
+    [ "$rom" = kcek ] && exec bash <(curl -fsSL "$KCEK_URL?$(date +%s)")
     [ "$rom" = kernel ] && exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)")
     [ "$rom" = twrp ] && exec bash <(curl -fsSL "$TWRP_URL?$(date +%s)")
     [ "$rom" = ofox ] && ofox
