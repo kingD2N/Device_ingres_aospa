@@ -155,7 +155,7 @@ run_inside() {
     #  - error lain tampil warna biasa dengan awalan "Error: " (bukan merah)
     if [ -f "$DEVICE_PATH/patches/twrp_quiet_logs.py" ]; then
         python3 "$DEVICE_PATH/patches/twrp_quiet_logs.py" bootable/recovery \
-            && ok "Log merah dihapus: $(grep -l 'ingres-quiet' bootable/recovery/partitionmanager.cpp bootable/recovery/partition.cpp bootable/recovery/gui/console.cpp 2>/dev/null | wc -l)/3 file terpasang"
+            && ok "Log merah dihapus: $(grep -l 'ingres-quiet' bootable/recovery/partitionmanager.cpp bootable/recovery/partition.cpp bootable/recovery/gui/console.cpp bootable/recovery/gui/resources.cpp 2>/dev/null | wc -l)/4 file terpasang"
     fi
     # tema Monet Hijau (sama dengan WebUI modul kingD2N): warna ui.xml + gambar hijau
     if [ -f "$DEVICE_PATH/patches/twrp_theme_monet.py" ]; then
