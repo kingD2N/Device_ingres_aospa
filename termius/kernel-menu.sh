@@ -9,6 +9,7 @@
 #
 # Langsung tanpa menu utama:
 #   bash <(curl -fsSL .../kernel-menu.sh) build     # pilih kernel & fitur, lalu build
+#   bash <(curl -fsSL .../kernel-menu.sh) lts       # langsung kernel LineageOS 24 A17 LTS (pilih KernelSU & fitur)
 #   bash <(curl -fsSL .../kernel-menu.sh) ulang     # build lagi dengan pilihan terakhir
 #   bash <(curl -fsSL .../kernel-menu.sh) status    # progres build
 #   bash <(curl -fsSL .../kernel-menu.sh) upload    # upload ulang hasil terakhir ke GoFile
@@ -268,10 +269,16 @@ not_running() {
     return 0
 }
 
-cmd_build() {
+LTS_SRC="LineageOS 24 A17 LTS"
+
+cmd_build() {   # $1 (opsional) = kernel_source yang langsung dipakai, tanpa pilih kernel/branch/nama
     not_running
     ensure_wf
-    python3 "$RUNNER" menu --repo "$WF" --out "$CONF.new"
+    if [ -n "${1:-}" ]; then
+        python3 "$RUNNER" menu --repo "$WF" --out "$CONF.new" --source "$1"
+    else
+        python3 "$RUNNER" menu --repo "$WF" --out "$CONF.new"
+    fi
     case $? in
         0) mv -f "$CONF.new" "$CONF"; start_build ;;
         3) mv -f "$CONF.new" "$CONF"; exit 0 ;;
@@ -301,6 +308,7 @@ main_menu() {
     echo "  4) Upload ulang hasil terakhir ke GoFile"
     echo "  5) Hentikan build yang sedang berjalan"
     echo "  6) Hapus folder kerja kernel (hemat disk)"
+    echo "  7) Build kernel LineageOS 24 A17 LTS (langsung, tinggal pilih KernelSU & fitur)"
     echo "  0) Keluar"
     read -rp "Nomor [1]: " n
     case "${n:-1}" in
@@ -310,6 +318,7 @@ main_menu() {
         4) do_upload ;;
         5) do_stop ;;
         6) do_bersih ;;
+        7) cmd_build "$LTS_SRC" ;;
         0) exit 0 ;;
         *) die "Pilihan tidak ada" ;;
     esac
@@ -318,11 +327,12 @@ main_menu() {
 case "${1:-}" in
     "")            main_menu ;;
     build|baru)    cmd_build ;;
+    lts|kl|lineage-lts) cmd_build "$LTS_SRC" ;;
     ulang|lagi)    cmd_ulang ;;
     status|cek)    do_status ;;
     upload)        do_upload ;;
     stop|berhenti) do_stop ;;
     bersih|clean)  do_bersih ;;
     _run)          run_inside ;;
-    *) die "Perintah '$1' tidak dikenal. Pilihan: build ulang status upload stop bersih" ;;
+    *) die "Perintah '$1' tidak dikenal. Pilihan: build lts ulang status upload stop bersih" ;;
 esac
