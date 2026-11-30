@@ -170,6 +170,15 @@ run_inside() {
             *) warn "Menu Efek Haptic tidak terpasang (lihat pesan di atas), TWRP tetap dibuild" ;;
         esac
     fi
+    # tampilan 120: GUI 120 FPS (bawaan TWRP 30) + catat mode panel (Hz) ke recovery.log
+    if [ -f "$DEVICE_PATH/patches/recovery_display_120.py" ]; then
+        d120_out=$(python3 "$DEVICE_PATH/patches/recovery_display_120.py" bootable/recovery 2>&1)
+        echo "$d120_out"
+        case "$d120_out" in
+            *": GUI 120 FPS |"*) ok "Tampilan 120 FPS terpasang" ;;
+            *) warn "Tampilan 120 FPS tidak terpasang (lihat pesan di atas), TWRP tetap 30 FPS" ;;
+        esac
+    fi
 
     info "Build recovery.img (lunch $PRODUCT-eng)"
     set +u
