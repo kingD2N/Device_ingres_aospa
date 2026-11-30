@@ -11,7 +11,8 @@
 #   bash <(curl -fsSL .../kernel-menu.sh) build     # pilih kernel & fitur, lalu build
 #   bash <(curl -fsSL .../kernel-menu.sh) lts       # langsung kernel LineageOS 24 A17 LTS (pilih KernelSU & fitur)
 #   bash <(curl -fsSL .../kernel-menu.sh) ulang     # build lagi dengan pilihan terakhir
-#   bash <(curl -fsSL .../kernel-menu.sh) status    # progres build
+#   bash <(curl -fsSL .../kernel-menu.sh) status    # progres build (ringkas, lalu tawarkan buka layar build)
+#   bash <(curl -fsSL .../kernel-menu.sh) layar     # buka layar build yang sedang berjalan (keluar: F6)
 #   bash <(curl -fsSL .../kernel-menu.sh) upload    # upload ulang hasil terakhir ke GoFile
 #   bash <(curl -fsSL .../kernel-menu.sh) stop      # hentikan build
 #   bash <(curl -fsSL .../kernel-menu.sh) bersih    # hapus folder kerja kernel (hemat disk)
@@ -186,6 +187,26 @@ start_build() {   # pilihan sudah ada di $CONF
     echo
     echo "bash <(curl -fsSL $RAW/kernel-menu.sh) status"
     echo
+    # langsung tampilkan layar build supaya progres terlihat (NO_ATTACH=1 untuk tidak membuka)
+    if [ "${NO_ATTACH:-0}" != 1 ] && [ -t 0 ] && [ -t 1 ]; then
+        info "Membuka layar build... tekan F6 untuk keluar (build tetap jalan)."
+        sleep 2
+        exec byobu attach -t "$SESSION"
+    fi
+}
+
+attach_build() {   # buka layar build yang sedang berjalan (keluar: F6, build tetap jalan)
+    has_session "$SESSION" || { info "Tidak ada build kernel yang berjalan. Hasil terakhir: perintah status."; return 0; }
+    if [ -n "${TMUX:-}" ]; then
+        tmux switch-client -t "=$SESSION" 2>/dev/null && return 0
+    fi
+    if [ -n "${TMUX:-}" ] || [ -n "${STY:-}" ]; then
+        warn "Kamu sedang di dalam byobu lain. Lihat log berjalan dengan: tail -f ~/build-kernel.log (keluar: Ctrl+C)"
+        return 0
+    fi
+    info "Membuka layar build... tekan F6 untuk keluar (build tetap jalan)."
+    sleep 1
+    exec byobu attach -t "$SESSION"
 }
 
 run_inside() {    # di dalam sesi byobu
@@ -238,6 +259,11 @@ do_status() {
         else ls -1 "$dir" | sed 's/^/   /'; fi
     fi
     printf '\nDisk bebas: %s\n' "$(df -h "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+    if has_session "$SESSION" && [ -t 0 ] && [ -t 1 ]; then
+        local ans
+        read -rp "Buka layar build yang sedang berjalan? (Y/n): " ans
+        [[ "$ans" =~ ^[nN]$ ]] || attach_build
+    fi
 }
 
 do_stop() {
@@ -309,6 +335,7 @@ main_menu() {
     echo "  5) Hentikan build yang sedang berjalan"
     echo "  6) Hapus folder kerja kernel (hemat disk)"
     echo "  7) Build kernel LineageOS 24 A17 LTS (langsung, tinggal pilih KernelSU & fitur)"
+    echo "  8) Buka layar build yang sedang berjalan (keluar: F6)"
     echo "  0) Keluar"
     read -rp "Nomor [1]: " n
     case "${n:-1}" in
@@ -319,6 +346,7 @@ main_menu() {
         5) do_stop ;;
         6) do_bersih ;;
         7) cmd_build "$LTS_SRC" ;;
+        8) attach_build ;;
         0) exit 0 ;;
         *) die "Pilihan tidak ada" ;;
     esac
@@ -330,9 +358,10 @@ case "${1:-}" in
     lts|kl|lineage-lts) cmd_build "$LTS_SRC" ;;
     ulang|lagi)    cmd_ulang ;;
     status|cek)    do_status ;;
+    layar|live|lihat|attach) attach_build ;;
     upload)        do_upload ;;
     stop|berhenti) do_stop ;;
     bersih|clean)  do_bersih ;;
     _run)          run_inside ;;
-    *) die "Perintah '$1' tidak dikenal. Pilihan: build lts ulang status upload stop bersih" ;;
+    *) die "Perintah '$1' tidak dikenal. Pilihan: build lts ulang status layar upload stop bersih" ;;
 esac
