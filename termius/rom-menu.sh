@@ -269,6 +269,11 @@ if [ "${interactive:-0}" = 1 ] && { [ -z "$action" ] || [ "$action" = build ]; }
 
     echo "Pengaturan tambahan (kosongkan kalau tidak ada), contoh: DECRYPT=0 GOFILE=0"
     read -rp "> " extra
+elif [ "${interactive:-0}" = 1 ] && [ "$action" = sync ]; then
+    # Pengaturan yang berlaku saat sync (KERNEL66=1, KERNEL_LTS=1) juga harus bisa
+    # diisi waktu "sync saja"; tanpa ini sync selalu kembali ke kernel bawaan.
+    echo "Pengaturan tambahan untuk sync (kosongkan kalau tidak ada), contoh: KERNEL66=1"
+    read -rp "> " extra
 fi
 
 opts=()
