@@ -113,20 +113,32 @@ find_rom() {
     return 1
 }
 
+# Kernel yang sedang ada di source EvoX: 66 / 510 / kosong (belum ada source)
+evox_kernel() {
+    local d="${SRC:-$HOME/evox}"
+    [ -d "$d/.repo" ] || return 0
+    if [ -d "$d/kernel/platform/kernel-6.6.0/vendor/qcom/kernel" ]; then echo 66; else echo 510; fi
+}
+
+# ROM yang tidak tampil di daftar bernomor (tetap bisa dipakai langsung: rom-menu.sh evox66)
+HIDDEN=" evox66 "
+
 pick_rom() {
-    local i=1 r n ksrc=""
-    # Kernel yang sedang ada di source EvoX (dipakai bersama EvoX biasa & EvoX + kernel 6.6)
-    if [ -d "${SRC:-$HOME/evox}/.repo" ]; then
-        if [ -d "${SRC:-$HOME/evox}/kernel/platform/kernel-6.6.0/vendor/qcom/kernel" ]; then
-            ksrc="  [source sekarang: kernel 6.6]"
-        else
-            ksrc="  [source sekarang: kernel 5.10]"
-        fi
-    fi
+    local i=1 j r n k vis=()
+    k=$(evox_kernel)
     echo "${c_in}== Pilih ROM ==${c_0}  (semua ROM ditandatangani kingD2N)" >&2
-    for r in "${ROMS[@]}"; do
+    for j in "${!ROMS[@]}"; do
+        r="${ROMS[$j]}"
+        [[ "$HIDDEN" == *" ${r%%;*} "* ]] && continue
+        vis+=("$j")
         n="${r#*;}"; printf '  %2d) %s' $i "${n%%;*}" >&2
-        case "${r%%;*}" in evox|evox66) printf '%s' "$ksrc" >&2 ;; esac
+        if [ "${r%%;*}" = evox ]; then
+            case "$k" in
+                66)  printf '  [source: kernel 6.6]' >&2 ;;
+                510) printf '  [source: kernel 5.10]' >&2 ;;
+            esac
+            printf '  (kernel 5.10 / 6.6 dipilih setelah ini)' >&2
+        fi
         echo >&2
         i=$((i + 1))
     done
@@ -152,8 +164,8 @@ pick_rom() {
         d|D) echo tools:disk; return 0 ;;
         v|V) echo kcek; return 0 ;;
     esac
-    [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#ROMS[@]} ] || die "Pilihan ROM tidak ada"
-    echo "${ROMS[$((n - 1))]}"
+    [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#vis[@]} ] || die "Pilihan ROM tidak ada"
+    echo "${ROMS[${vis[$((n - 1))]}]}"
 }
 
 pick_action() {
@@ -233,10 +245,38 @@ else
 fi
 
 IFS=';' read -r key name prefix fallback sname official pattern preset vdef vlist gdef glist <<<"$rom"
+
+# EvoX lewat menu: pilih kernel 5.10 (bawaan) atau 6.6 + KernelSU-Next (percobaan).
+# Bawaan pilihan = kernel yang sedang ada di source, supaya "build saja" tidak salah kernel.
+if [ "${interactive:-0}" = 1 ] && [ "$key" = evox ]; then
+    ksrc=$(evox_kernel)
+    case "$action" in
+        ""|sync)
+            echo "${c_in}== Pilih kernel EvoX ==${c_0}  (source sekarang: ${ksrc:+kernel }${ksrc:-belum ada})" | sed 's/kernel 510/kernel 5.10/; s/kernel 66/kernel 6.6/'
+            echo "  1) Linux 5.10 (bawaan, stabil)"
+            echo "  2) Linux 6.6 + root KernelSU-Next (percobaan)"
+            d=1; [ "$ksrc" = 66 ] && d=2
+            read -rp "Nomor kernel [$d]: " n; n="${n:-$d}"
+            case "$n" in
+                1) preset="$preset KERNEL66=0" ;;
+                2) preset="$preset KERNEL66=1"; name="$name + kernel 6.6" ;;
+                *) die "Pilihan kernel tidak ada" ;;
+            esac
+            ;;
+        build)
+            if [ "$ksrc" = 66 ]; then
+                preset="$preset KERNEL66=1"; name="$name + kernel 6.6"
+                info "Build memakai source yang ada: kernel 6.6 + KernelSU-Next (ganti kernel: pilih 1) sync + build)"
+            else
+                info "Build memakai source yang ada: kernel 5.10 (ganti ke 6.6: pilih 1) sync + build, lalu kernel 2)"
+            fi
+            ;;
+    esac
+fi
 case " $preset " in
     *" KERNEL66=1 "*)
         info "Kernel: Linux 6.6 (percobaan). Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
-        info "        sync lewat \"Evolution X\" biasa kembali ke 5.10. Root KernelSU-Next ikut (tanpa root: KSU=0)." ;;
+        info "        kembali ke 5.10: EvoX → sync + build → kernel 1). Root KernelSU-Next ikut (tanpa root: KSU=0)." ;;
 esac
 
 # Pilih varian & GApps (hanya untuk perintah yang membuild, dan hanya lewat menu)
@@ -291,7 +331,7 @@ if [ "${interactive:-0}" = 1 ] && { [ -z "$action" ] || [ "$action" = build ]; }
 elif [ "${interactive:-0}" = 1 ] && [ "$action" = sync ]; then
     # Pengaturan yang berlaku saat sync (KERNEL66=1, KERNEL_LTS=1) juga harus bisa
     # diisi waktu "sync saja"; tanpa ini sync selalu kembali ke kernel bawaan.
-    echo "Pengaturan tambahan untuk sync (kosongkan kalau tidak ada), contoh: KERNEL66=1"
+    echo "Pengaturan tambahan untuk sync (kosongkan kalau tidak ada), contoh: KSU=0"
     read -rp "> " extra
 fi
 
