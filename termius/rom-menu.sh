@@ -54,7 +54,7 @@ ROMS=(
     "clover;The Clover Project;clover-;clover-17;build-clover.sh;The-Clover-Project/manifest;^[0-9]+(\.[0-9]+)?$;;user;user,userdebug;1;1=GApps,0=Vanilla"
     # Source dan sesi sama dengan EvoX biasa; sync di sini memindah source ke kernel 6.6,
     # sync lewat "Evolution X" biasa mengembalikannya ke 5.10.
-    "evox66;Evolution X + kernel Linux 6.6 (percobaan);evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
+    "evox66;Evolution X + kernel Linux 6.6 + KernelSU-Next (percobaan);evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
 )
 ALIASES="evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
@@ -236,7 +236,7 @@ IFS=';' read -r key name prefix fallback sname official pattern preset vdef vlis
 case " $preset " in
     *" KERNEL66=1 "*)
         info "Kernel: Linux 6.6 (percobaan). Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
-        info "        sync lewat \"Evolution X\" biasa kembali ke 5.10. Zip berakhiran -Kernel66-test." ;;
+        info "        sync lewat \"Evolution X\" biasa kembali ke 5.10. Root KernelSU-Next ikut (tanpa root: KSU=0)." ;;
 esac
 
 # Pilih varian & GApps (hanya untuk perintah yang membuild, dan hanya lewat menu)
