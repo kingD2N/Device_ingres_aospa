@@ -7,6 +7,7 @@
 # Langsung tanpa menu (untuk snippet satu klik):
 #   bash <(curl -fsSL .../rom-menu.sh) evox            # sync + build
 #   bash <(curl -fsSL .../rom-menu.sh) evox status     # perintah lain: build, sync, status, upload, clean, bersih
+#   bash <(curl -fsSL .../rom-menu.sh) evox66          # EvoX dengan kernel Linux 6.6 (percobaan, KERNEL66=1)
 #   GAPPS=0 bash <(curl -fsSL .../rom-menu.sh) lunaris # pengaturan ditulis di depan seperti biasa
 #   bash <(curl -fsSL .../rom-menu.sh) kunci           # alat server: kunci, backup, pulihkan, disk
 #   bash <(curl -fsSL .../rom-menu.sh) twrp            # build TWRP (twrp-menu.sh: build/sync/status/stop/upload)
@@ -51,10 +52,13 @@ ROMS=(
     "rros;ResurrectedRemix OS;rros-;rros-17.0;build-rros.sh;ResurrectedRemixOS/manifest;^rr-[0-9]+\.[0-9]+$;;user;user,userdebug;1;1=GApps,0=Vanilla"
     "derpfest;DerpFest;derpfest-;derpfest-17;build-derpfest.sh;DerpFest-AOSP/android_manifest;^[0-9]+(\.[0-9]+)?$;;user;user,userdebug;;=GApps bawaan (tidak ada vanilla)"
     "clover;The Clover Project;clover-;clover-17;build-clover.sh;The-Clover-Project/manifest;^[0-9]+(\.[0-9]+)?$;;user;user,userdebug;1;1=GApps,0=Vanilla"
+    # Source dan sesi sama dengan EvoX biasa; sync di sini memindah source ke kernel 6.6,
+    # sync lewat "Evolution X" biasa mengembalikannya ke 5.10.
+    "evox66;Evolution X + kernel Linux 6.6 (percobaan);evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
 )
-ALIASES="rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
+ALIASES="evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
-BLOCKED=" alpha-17.0 evox-cnb-6.6 "   # evox-cnb-6.6 = percobaan kernel 6.6 (dipakai lewat KERNEL66=1)
+BLOCKED=" alpha-17.0 evox-cnb-6.6 "   # evox-cnb-6.6 = percobaan kernel 6.6 (dipakai lewat KERNEL66=1 / menu evox66)
 ACTIONS=(
     "|sync + build (dari awal)"
     "build|build saja (lanjut build sebelumnya)"
@@ -110,10 +114,20 @@ find_rom() {
 }
 
 pick_rom() {
-    local i=1 r n
+    local i=1 r n ksrc=""
+    # Kernel yang sedang ada di source EvoX (dipakai bersama EvoX biasa & EvoX + kernel 6.6)
+    if [ -d "${SRC:-$HOME/evox}/.repo" ]; then
+        if [ -d "${SRC:-$HOME/evox}/kernel/platform/kernel-6.6.0/vendor/qcom/kernel" ]; then
+            ksrc="  [source sekarang: kernel 6.6]"
+        else
+            ksrc="  [source sekarang: kernel 5.10]"
+        fi
+    fi
     echo "${c_in}== Pilih ROM ==${c_0}  (semua ROM ditandatangani kingD2N)" >&2
     for r in "${ROMS[@]}"; do
-        n="${r#*;}"; printf '  %2d) %s\n' $i "${n%%;*}" >&2
+        n="${r#*;}"; printf '  %2d) %s' $i "${n%%;*}" >&2
+        case "${r%%;*}" in evox|evox66) printf '%s' "$ksrc" >&2 ;; esac
+        echo >&2
         i=$((i + 1))
     done
     echo "${c_in}== Server ==${c_0}" >&2
@@ -219,6 +233,11 @@ else
 fi
 
 IFS=';' read -r key name prefix fallback sname official pattern preset vdef vlist gdef glist <<<"$rom"
+case " $preset " in
+    *" KERNEL66=1 "*)
+        info "Kernel: Linux 6.6 (percobaan). Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
+        info "        sync lewat \"Evolution X\" biasa kembali ke 5.10. Zip berakhiran -Kernel66-test." ;;
+esac
 
 # Pilih varian & GApps (hanya untuk perintah yang membuild, dan hanya lewat menu)
 chosen=""
