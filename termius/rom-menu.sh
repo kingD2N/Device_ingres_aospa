@@ -54,7 +54,7 @@ ROMS=(
 )
 ALIASES="rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
-BLOCKED=" alpha-17.0 "
+BLOCKED=" alpha-17.0 evox-cnb-6.6 "   # evox-cnb-6.6 = percobaan kernel 6.6 (dipakai lewat KERNEL66=1)
 ACTIONS=(
     "|sync + build (dari awal)"
     "build|build saja (lanjut build sebelumnya)"
