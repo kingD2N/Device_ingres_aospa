@@ -15,6 +15,7 @@
 #   bash <(curl -fsSL .../rom-menu.sh) ofox            # build OrangeFox (menu manifest/branch/varian/patch)
 #   bash <(curl -fsSL .../rom-menu.sh) kernel          # menu build kernel (kernel-menu.sh)
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-lts      # langsung build kernel LineageOS 24 A17 LTS
+#   bash <(curl -fsSL .../rom-menu.sh) kernel-66       # langsung build kernel Linux 6.6 + root (ROM 6.6)
 #   bash <(curl -fsSL .../rom-menu.sh) cek-kernel      # cek versi kernel hasil build ROM (cek-kernel.sh)
 #
 # Pembaruan otomatis:
@@ -152,6 +153,7 @@ pick_rom() {
     echo "   v) Cek versi kernel hasil build ROM" >&2
     echo "${c_in}== Kernel ==${c_0}" >&2
     echo "  kl) Build kernel LineageOS 24 A17 LTS (kernel ROM terbaru + KernelSU & fitur seperti MIX)" >&2
+    echo "  k6) Build kernel Linux 6.6 + root (untuk ROM 6.6 / EvoX 6.6, fitur seperti MIX)" >&2
     echo "  kr) Build kernel (Melt / LineageOS 24 / Stock HyperOS / Avalon)" >&2
     echo "${c_in}== Recovery ==${c_0}" >&2
     echo "  tw) Build TWRP (Recovery Project™, twrp-12.1)" >&2
@@ -160,6 +162,7 @@ pick_rom() {
     case "$n" in
         0) echo status; return 0 ;;
         kl|KL|lts) echo kernel-lts; return 0 ;;
+        k6|K6) echo kernel-66; return 0 ;;
         kr|KR|kernel) echo kernel; return 0 ;;
         tw|TW|twrp) echo twrp; return 0 ;;
         of|OF|ofox|orangefox) echo ofox; return 0 ;;
@@ -227,6 +230,7 @@ case "${1:-}" in
     kunci|keys|backup|pulihkan|restore|disk|cekttd|cek-ttd) tools "$@" ;;
     kernel|kr) shift; exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") "$@" ;;
     kernel-lts|klts|kl) exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") lts ;;
+    kernel-66|k6) exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") k6 ;;
     twrp|tw) shift; exec bash <(curl -fsSL "$TWRP_URL?$(date +%s)") "$@" ;;
     ofox|of|orangefox) shift; ofox "$@" ;;
 esac
@@ -242,6 +246,7 @@ else
     [ "$rom" = kcek ] && exec bash <(curl -fsSL "$KCEK_URL?$(date +%s)")
     [ "$rom" = kernel ] && exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)")
     [ "$rom" = kernel-lts ] && exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") lts
+    [ "$rom" = kernel-66 ] && exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") k6
     [ "$rom" = twrp ] && exec bash <(curl -fsSL "$TWRP_URL?$(date +%s)")
     [ "$rom" = ofox ] && ofox
     case "$rom" in tools:*) tools "${rom#tools:}" ;; esac

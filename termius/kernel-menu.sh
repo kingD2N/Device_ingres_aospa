@@ -10,6 +10,7 @@
 # Langsung tanpa menu utama:
 #   bash <(curl -fsSL .../kernel-menu.sh) build     # pilih kernel & fitur, lalu build
 #   bash <(curl -fsSL .../kernel-menu.sh) lts       # langsung kernel LineageOS 24 A17 LTS (pilih KernelSU & fitur)
+#   bash <(curl -fsSL .../kernel-menu.sh) k6        # kernel Linux 6.6 + root untuk ROM 6.6 (EvoX 6.6)
 #   bash <(curl -fsSL .../kernel-menu.sh) ulang     # build lagi dengan pilihan terakhir
 #   bash <(curl -fsSL .../kernel-menu.sh) status    # progres build (ringkas, lalu tawarkan buka layar build)
 #   bash <(curl -fsSL .../kernel-menu.sh) layar     # buka layar build yang sedang berjalan (keluar: F6)
@@ -18,6 +19,9 @@
 #   bash <(curl -fsSL .../kernel-menu.sh) bersih    # hapus folder kerja kernel (hemat disk)
 #   GOFILE=0 bash <(curl -fsSL .../kernel-menu.sh) build   # tanpa upload GoFile
 #
+# Kernel 6.6 (build_kernel66.yml): hanya Image + root, modul ROM tetap dipakai. CRC simbol
+# dicek terhadap kernel ROM (pembanding dibuat sekali per commit kernel, lalu disimpan) dan
+# clang-r510928 diambil dari source ROM di server kalau ada, jadi build berikutnya cepat.
 # Build jalan di sesi byobu 'kernel' (aman kalau Termius ditutup), log di ~/build-kernel.log,
 # hasil (zip AnyKernel3 + APK manager) di ~/hasil-kernel/<nama>-<tanggal>/ lalu diupload ke GoFile.
 
@@ -148,7 +152,8 @@ show_conf() {
     python3 - "$CONF" <<'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
-print("  " + "\n  ".join(f"{k:<16} {str(v).lower() if isinstance(v, bool) else v}" for k, v in d.items()))
+if d.get("_workflow"): print("  kernel           Linux 6.6 (ROM 6.6)")
+print("  " + "\n  ".join(f"{k:<16} {str(v).lower() if isinstance(v, bool) else v}" for k, v in d.items() if not k.startswith("_")))
 EOF
 }
 
@@ -285,8 +290,8 @@ do_bersih() {
     read -rp "Ketik YA lalu Enter untuk menghapus: " ans
     [ "$ans" = YA ] || { info "Batal, tidak ada yang dihapus."; return 0; }
     rm -rf "$BASE" "$HOME/.cache/kernel-ingres/dl"
-    read -rp "Hapus juga ccache kernel (~/.ccache_ingres, $(du -sh "$HOME/.ccache_ingres" 2>/dev/null | cut -f1); build berikutnya lebih lama)? (y/N): " ans
-    [[ "$ans" =~ ^[yY]$ ]] && rm -rf "$HOME/.ccache_ingres" && ok "ccache dihapus"
+    read -rp "Hapus juga ccache kernel (~/.ccache_ingres + ~/.ccache_k66, $(du -shc "$HOME/.ccache_ingres" "$HOME/.ccache_k66" 2>/dev/null | tail -1 | cut -f1); build berikutnya lebih lama)? (y/N): " ans
+    [[ "$ans" =~ ^[yY]$ ]] && rm -rf "$HOME/.ccache_ingres" "$HOME/.ccache_k66" && ok "ccache dihapus"
     ok "Selesai. Disk bebas: $(df -h "$HOME" | awk 'NR==2 {print $4}')"
 }
 
@@ -296,11 +301,14 @@ not_running() {
 }
 
 LTS_SRC="LineageOS 24 A17 LTS"
+K66="Linux 6.6"
 
 cmd_build() {   # $1 (opsional) = kernel_source yang langsung dipakai, tanpa pilih kernel/branch/nama
     not_running
     ensure_wf
-    if [ -n "${1:-}" ]; then
+    if [ "${1:-}" = "$K66" ]; then
+        python3 "$RUNNER" menu --repo "$WF" --out "$CONF.new" --wf build_kernel66.yml
+    elif [ -n "${1:-}" ]; then
         python3 "$RUNNER" menu --repo "$WF" --out "$CONF.new" --source "$1"
     else
         python3 "$RUNNER" menu --repo "$WF" --out "$CONF.new"
@@ -326,7 +334,7 @@ cmd_ulang() {
 
 main_menu() {
     local n last=""
-    [ -f "$CONF" ] && last=$(python3 -c "import json;d=json.load(open('$CONF'));print(' '.join(x for x in (d.get('kernel_source',''), d.get('ksu_type','')) if x))" 2>/dev/null)
+    [ -f "$CONF" ] && last=$(python3 -c "import json;d=json.load(open('$CONF'));print(' '.join(x for x in (d.get('kernel_source','Linux 6.6' if d.get('_workflow') else ''), d.get('ksu_type','')) if x))" 2>/dev/null)
     echo "${c_in}== Build kernel ingres (POCO F4 GT) ==${c_0}"
     echo "  1) Build kernel baru (pilih kernel, KernelSU & fitur)"
     echo "  2) Ulangi build terakhir${last:+ ${c_dm}($last)${c_0}}"
@@ -336,6 +344,7 @@ main_menu() {
     echo "  6) Hapus folder kerja kernel (hemat disk)"
     echo "  7) Build kernel LineageOS 24 A17 LTS (langsung, tinggal pilih KernelSU & fitur)"
     echo "  8) Buka layar build yang sedang berjalan (keluar: F6)"
+    echo "  9) Build kernel Linux 6.6 + root (untuk ROM 6.6 / EvoX 6.6, fitur seperti MIX)"
     echo "  0) Keluar"
     read -rp "Nomor [1]: " n
     case "${n:-1}" in
@@ -347,6 +356,7 @@ main_menu() {
         6) do_bersih ;;
         7) cmd_build "$LTS_SRC" ;;
         8) attach_build ;;
+        9) cmd_build "$K66" ;;
         0) exit 0 ;;
         *) die "Pilihan tidak ada" ;;
     esac
@@ -356,6 +366,7 @@ case "${1:-}" in
     "")            main_menu ;;
     build|baru)    cmd_build ;;
     lts|kl|lineage-lts) cmd_build "$LTS_SRC" ;;
+    k6|k66|66|linux66|kernel66) cmd_build "$K66" ;;
     ulang|lagi)    cmd_ulang ;;
     status|cek)    do_status ;;
     layar|live|lihat|attach) attach_build ;;
@@ -363,5 +374,5 @@ case "${1:-}" in
     stop|berhenti) do_stop ;;
     bersih|clean)  do_bersih ;;
     _run)          run_inside ;;
-    *) die "Perintah '$1' tidak dikenal. Pilihan: build lts ulang status layar upload stop bersih" ;;
+    *) die "Perintah '$1' tidak dikenal. Pilihan: build lts k6 ulang status layar upload stop bersih" ;;
 esac
