@@ -67,6 +67,27 @@ tutup_sesi_lama() {
     fi
     return 0
 }
+
+# Build kernel lain benar-benar masih jalan: tanya mau lihat, hentikan lalu mulai baru, atau batal.
+sesi_masih_jalan() {
+    local ans
+    warn "Build kernel lain masih berjalan di sesi '$SESSION':"
+    sed "$STRIP" "$LOG" 2>/dev/null | grep -a '▶ \[' | tail -n 1 | sed 's/^/     langkah: /'
+    if [ -t 0 ] && [ -t 1 ]; then
+        echo "  1) Lihat layar build itu (keluar: F6)"
+        echo "  2) Hentikan build itu, lalu lanjut build baru"
+        echo "  0) Batal"
+        read -rp "Nomor [0]: " ans
+        case "${ans:-0}" in
+            1) attach_build; exit 0 ;;
+            2) byobu kill-session -t "$SESSION" >/dev/null 2>&1 || tmux kill-session -t "$SESSION" >/dev/null 2>&1
+               pkill -u "$(id -u)" -f 'kernel-menu\.sh _run' >/dev/null 2>&1
+               sleep 1; ok "Build lama dihentikan."; return 0 ;;
+        esac
+    fi
+    die "Build kernel masih berjalan (sesi '$SESSION'). Lihat progres: perintah status, hentikan: perintah stop."
+}
+
 running_roms() {
     local s out=""
     for s in $ROM_SESSIONS; do has_session "$s" && out="$out $s"; done
@@ -173,10 +194,7 @@ EOF
 start_build() {   # pilihan sudah ada di $CONF
     local roms ans
     tutup_sesi_lama
-    if has_session "$SESSION"; then
-        err "Build kernel masih berjalan (sesi '$SESSION'). Lihat progres dengan perintah status."
-        exit 1
-    fi
+    has_session "$SESSION" && sesi_masih_jalan
     roms=$(running_roms)
     if [ -n "$roms" ]; then
         warn "Build ROM sedang berjalan di akun ini: $roms (aturan server: satu build per akun)."
@@ -314,7 +332,7 @@ do_bersih() {
 
 not_running() {
     tutup_sesi_lama
-    has_session "$SESSION" && die "Build kernel masih berjalan (sesi '$SESSION'). Lihat progres dengan perintah status (atau hentikan: perintah stop)."
+    has_session "$SESSION" && sesi_masih_jalan
     return 0
 }
 
