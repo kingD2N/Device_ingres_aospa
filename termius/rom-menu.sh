@@ -7,7 +7,8 @@
 # Langsung tanpa menu (untuk snippet satu klik):
 #   bash <(curl -fsSL .../rom-menu.sh) evox            # sync + build
 #   bash <(curl -fsSL .../rom-menu.sh) evox status     # perintah lain: build, sync, status, upload, clean, bersih
-#   bash <(curl -fsSL .../rom-menu.sh) evox66          # EvoX dengan kernel Linux 6.6 basis Arian (percobaan, KERNEL66=1)
+#   bash <(curl -fsSL .../rom-menu.sh) evox66          # EvoX dengan kernel Linux 6.6 basis Arian (KERNEL66=1)
+#   bash <(curl -fsSL .../rom-menu.sh) evox66 cek66    # cek commit source kernel 6.6 + fstab (tanpa build)
 #   GAPPS=0 bash <(curl -fsSL .../rom-menu.sh) lunaris # pengaturan ditulis di depan seperti biasa
 #   bash <(curl -fsSL .../rom-menu.sh) kunci           # alat server: kunci, backup, pulihkan, disk
 #   bash <(curl -fsSL .../rom-menu.sh) twrp            # build TWRP (twrp-menu.sh: build/sync/status/stop/upload)
@@ -54,11 +55,11 @@ ROMS=(
     "clover;The Clover Project;clover-;clover-17;build-clover.sh;The-Clover-Project/manifest;^[0-9]+(\.[0-9]+)?$;;user;user,userdebug;1;1=GApps,0=Vanilla"
     # Source dan sesi sama dengan EvoX biasa; sync di sini memindah source ke kernel 6.6,
     # sync lewat "Evolution X" biasa (kernel 1) mengembalikannya ke 5.10.
-    "evox66;Evolution X + kernel Linux 6.6 (percobaan);evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
+    "evox66;Evolution X + kernel Linux 6.6 (basis Arian);evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
 )
 ALIASES="evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
-BLOCKED=" alpha-17.0 evox-cnb-6.6 "   # evox-cnb-6.6 = percobaan kernel 6.6 (dipakai lewat KERNEL66=1 / menu evox66)
+BLOCKED=" alpha-17.0 evox-cnb-6.6 "   # evox-cnb-6.6 = device tree kernel 6.6 (dipakai lewat KERNEL66=1 / menu evox66)
 ACTIONS=(
     "|sync + build (dari awal)"
     "build|build saja (lanjut build sebelumnya)"
@@ -120,8 +121,8 @@ evox_kernel() {
     if [ -d "$d/kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-kernel" ]; then echo 66; else echo 510; fi
 }
 
-# ROM yang tidak tampil di daftar bernomor (tetap bisa dipakai langsung: rom-menu.sh evox66)
-HIDDEN=" evox66 "
+# ROM yang tidak tampil di daftar bernomor (tetap bisa dipakai langsung lewat namanya)
+HIDDEN=" "
 
 pick_rom() {
     local i=1 j r n k vis=()
@@ -138,6 +139,8 @@ pick_rom() {
                 510) printf '  [source: kernel 5.10]' >&2 ;;
             esac
             printf '  (kernel 5.10 / 6.6 dipilih setelah ini)' >&2
+        elif [ "${r%%;*}" = evox66 ]; then
+            [ "$k" = 66 ] && printf '  [source: kernel 6.6]' >&2
         fi
         echo >&2
         i=$((i + 1))
@@ -169,16 +172,18 @@ pick_rom() {
 }
 
 pick_action() {
-    local i=1 a n
+    local i=1 a n acts=("${ACTIONS[@]}")
+    # EvoX: perintah tambahan cek source kernel 6.6
+    case "${1:-}" in evox|evox66) acts+=("cek66|cek source kernel 6.6 (commit di server vs GitHub + fstab)") ;; esac
     echo "${c_in}== Pilih perintah ==${c_0}" >&2
-    for a in "${ACTIONS[@]}"; do
+    for a in "${acts[@]}"; do
         printf '  %d) %s\n' $i "${a#*|}" >&2
         i=$((i + 1))
     done
     read -rp "Nomor perintah [1]: " n
     n="${n:-1}"
-    [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#ACTIONS[@]} ] || die "Pilihan perintah tidak ada"
-    a="${ACTIONS[$((n - 1))]}"
+    [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#acts[@]} ] || die "Pilihan perintah tidak ada"
+    a="${acts[$((n - 1))]}"
     echo "${a%%|*}"
 }
 
@@ -240,7 +245,7 @@ else
     [ "$rom" = twrp ] && exec bash <(curl -fsSL "$TWRP_URL?$(date +%s)")
     [ "$rom" = ofox ] && ofox
     case "$rom" in tools:*) tools "${rom#tools:}" ;; esac
-    action=$(pick_action) || exit 1
+    action=$(pick_action "${rom%%;*}") || exit 1
     interactive=1
 fi
 
@@ -254,7 +259,7 @@ if [ "${interactive:-0}" = 1 ] && [ "$key" = evox ]; then
         ""|sync)
             echo "${c_in}== Pilih kernel EvoX ==${c_0}  (source sekarang: ${ksrc:+kernel }${ksrc:-belum ada})" | sed 's/kernel 510/kernel 5.10/; s/kernel 66/kernel 6.6/'
             echo "  1) Linux 5.10 (bawaan, stabil)"
-            echo "  2) Linux 6.6 basis Arian (percobaan)"
+            echo "  2) Linux 6.6 basis Arian"
             d=1; [ "$ksrc" = 66 ] && d=2
             read -rp "Nomor kernel [$d]: " n; n="${n:-$d}"
             case "$n" in
@@ -275,8 +280,9 @@ if [ "${interactive:-0}" = 1 ] && [ "$key" = evox ]; then
 fi
 case " $preset " in
     *" KERNEL66=1 "*)
-        info "Kernel: Linux 6.6 basis Arian (percobaan). Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
-        info "        kembali ke 5.10: EvoX → sync + build → kernel 1)." ;;
+        info "Kernel: Linux 6.6 basis Arian. Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
+        info "        kembali ke 5.10: EvoX → sync + build → kernel 1)."
+        info "        Commit source 6.6 & fstab dicek otomatis setelah sync dan sebelum build." ;;
 esac
 
 # Pilih varian & GApps (hanya untuk perintah yang membuild, dan hanya lewat menu)
