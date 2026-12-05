@@ -54,6 +54,19 @@ die()  { err "$*"; exit 1; }
 STRIP='s/\x1b\[[0-9;?]*[a-zA-Z]//g'
 
 has_session() { { tmux has-session -t "=$1" || byobu has-session -t "=$1"; } >/dev/null 2>&1; }
+
+# Build benar-benar jalan = proses "kernel-menu.sh _run" masih hidup. Sesi byobu 'kernel'
+# yang build-nya sudah selesai (menunggu "Tekan Enter untuk menutup") bukan build aktif.
+build_active() { pgrep -u "$(id -u)" -f 'kernel-menu\.sh _run' >/dev/null 2>&1; }
+
+# Sesi 'kernel' sisa build yang sudah selesai: tutup otomatis supaya build baru bisa mulai.
+tutup_sesi_lama() {
+    if has_session "$SESSION" && ! build_active; then
+        info "Sesi '$SESSION' dari build sebelumnya sudah selesai - ditutup otomatis."
+        byobu kill-session -t "$SESSION" >/dev/null 2>&1 || tmux kill-session -t "$SESSION" >/dev/null 2>&1
+    fi
+    return 0
+}
 running_roms() {
     local s out=""
     for s in $ROM_SESSIONS; do has_session "$s" && out="$out $s"; done
@@ -159,6 +172,7 @@ EOF
 
 start_build() {   # pilihan sudah ada di $CONF
     local roms ans
+    tutup_sesi_lama
     if has_session "$SESSION"; then
         err "Build kernel masih berjalan (sesi '$SESSION'). Lihat progres dengan perintah status."
         exit 1
@@ -237,8 +251,10 @@ run_inside() {    # di dalam sesi byobu
 do_status() {
     local step last dir now age
     echo "${c_in}== Build kernel ingres ==${c_0}"
-    if has_session "$SESSION"; then
+    if has_session "$SESSION" && build_active; then
         echo "${c_ok}●${c_0} BERJALAN (sesi '$SESSION')"
+    elif has_session "$SESSION"; then
+        echo "${c_dm}○ selesai (sesi '$SESSION' masih terbuka, ditutup otomatis saat build berikutnya)${c_0}"
     else
         echo "${c_dm}○ tidak berjalan${c_0}"
     fi
@@ -264,7 +280,7 @@ do_status() {
         else ls -1 "$dir" | sed 's/^/   /'; fi
     fi
     printf '\nDisk bebas: %s\n' "$(df -h "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
-    if has_session "$SESSION" && [ -t 0 ] && [ -t 1 ]; then
+    if has_session "$SESSION" && build_active && [ -t 0 ] && [ -t 1 ]; then
         local ans
         read -rp "Buka layar build yang sedang berjalan? (Y/n): " ans
         [[ "$ans" =~ ^[nN]$ ]] || attach_build
@@ -281,6 +297,7 @@ do_stop() {
 }
 
 do_bersih() {
+    tutup_sesi_lama
     has_session "$SESSION" && die "Build kernel masih berjalan - hentikan dulu (perintah stop)."
     echo "Yang akan DIHAPUS:"
     echo "   $BASE                      (source kernel, LLVM, folder kerja)  $(du -sh "$BASE" 2>/dev/null | cut -f1)"
@@ -296,7 +313,8 @@ do_bersih() {
 }
 
 not_running() {
-    has_session "$SESSION" && die "Build kernel masih berjalan (sesi '$SESSION'). Lihat progres dengan perintah status."
+    tutup_sesi_lama
+    has_session "$SESSION" && die "Build kernel masih berjalan (sesi '$SESSION'). Lihat progres dengan perintah status (atau hentikan: perintah stop)."
     return 0
 }
 
