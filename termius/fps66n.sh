@@ -13,8 +13,8 @@
 #               aslinya, lalu mulai ulang composer (tampilan restart beberapa detik).
 #   jalan ke-2: (perintah yang sama) ukur ulang komposisi dan frame seperti fps66k.
 # Dijalankan di HP sebagai root (terminal MT Manager, setelah su):
-#   sh /sdcard/Download/fps66m.sh
-# Hasil: /sdcard/Download/fps66m.txt (jalan ke-1) dan /sdcard/Download/fps66m-2.txt (jalan ke-2)
+#   sh /sdcard/Download/fps66n.sh
+# Hasil: /sdcard/Download/fps66n.txt (jalan ke-1) dan /sdcard/Download/fps66n-2.txt (jalan ke-2)
 
 LIB=/vendor/lib64/libdisplayqos.so
 OFF=$((0x14218))
@@ -22,8 +22,8 @@ SHA_ASLI=f343cea67a30e7417e26d6e7048ca5bcf1c0e839
 BYTE_ASLI=a800b052
 D=/data/local/tmp/hwcqos
 F=$D/libdisplayqos.so
-O1=/sdcard/Download/fps66m.txt
-O2=/sdcard/Download/fps66m-2.txt
+O1=/sdcard/Download/fps66n.txt
+O2=/sdcard/Download/fps66n-2.txt
 BB=/data/adb/ksu/bin/busybox
 
 if [ "$(id -u)" != 0 ]; then
@@ -51,11 +51,12 @@ qs() { vndservice call display.qservice 15 i32 0 i32 "$1" i32 "$2" </dev/null 2>
 b4() { od -A n -t x1 -j $OFF -N 4 "$1" 2>/dev/null | tr -d ' \n'; }
 pf() { if [ -x $BB ]; then $BB printf "$@"; else printf "$@"; fi; }
 
-# jalankan di mount namespace init (tempat composer berjalan)
-if nsenter -t 1 -m -- true 2>/dev/null; then
-    NSE="nsenter -t 1 -m --"
-elif $BB nsenter -t 1 -m -- true 2>/dev/null; then
-    NSE="$BB nsenter -t 1 -m --"
+# jalankan di mount namespace init (tempat composer berjalan). Tidak ada opsi
+# bergaris (-x) setelah nama perintah: nsenter toybox ikut membacanya sebagai opsinya.
+if nsenter -t 1 -m true 2>/dev/null; then
+    NSE="nsenter -t 1 -m"
+elif $BB nsenter -t 1 -m true 2>/dev/null; then
+    NSE="$BB nsenter -t 1 -m"
 else
     NSE=""
 fi
@@ -95,14 +96,14 @@ if grep -q " $LIB " /proc/1/mountinfo 2>/dev/null; then
     K0=$(cut -d' ' -f1 /proc/uptime)
     vib 1
     sleep 8
-    c dumpsys SurfaceFlinger > /data/local/tmp/fps66m-sf.txt
+    c dumpsys SurfaceFlinger > /data/local/tmp/fps66n-sf.txt
     sleep 7
     {
     echo "== permintaan SurfaceFlinger / hasil HWC (DEVICE/DEVICE = dirakit hardware)"
-    sed -n '/------------HWC----------------/,/---------client target/p' /data/local/tmp/fps66m-sf.txt \
+    sed -n '/------------HWC----------------/,/---------client target/p' /data/local/tmp/fps66n-sf.txt \
         | grep "composition:" | sed -E 's/ +/ /g; s/ alpha:.*//' | cut -c1-150
     echo "== tabel SDM"
-    sed -n '/------------SDM----------------/,/Color Sampling/p' /data/local/tmp/fps66m-sf.txt \
+    sed -n '/------------SDM----------------/,/Color Sampling/p' /data/local/tmp/fps66n-sf.txt \
         | grep -E "^\| +[0-9 ]+\||^\| +\| " | cut -c1-150
     echo "== timestats (bandingkan: fps66k clientCompositionFrames = totalFrames)"
     c dumpsys SurfaceFlinger --timestats -dump -maxlayers 0 \
@@ -118,7 +119,7 @@ if grep -q " $LIB " /proc/1/mountinfo 2>/dev/null; then
     qs 0 0 >/dev/null
     vib 2
     sleep 1
-    S=/data/local/tmp/fps66m-sdm.txt
+    S=/data/local/tmp/fps66n-sdm.txt
     logcat -b all -d -v threadtime -T "$T0" 2>/dev/null \
         | awk -v p="$CP" '$3 == p' | grep -vE "ToneMappingCore|HdrAlgorithm::SetXMLParameters" > "$S"
     {
@@ -138,7 +139,7 @@ if grep -q " $LIB " /proc/1/mountinfo 2>/dev/null; then
         *"Blur enabled: true"*) c wm disable-blur 0 >/dev/null ;;
     esac
     echo "== dikembalikan: blur $(c wm disable-blur | tr '\n' ' ')" >> "$O2"
-    rm -f /data/local/tmp/fps66m-sf.txt
+    rm -f /data/local/tmp/fps66n-sf.txt
     echo "selesai: $O2"
     echo "Lib tambalan masih aktif sampai HP di-reboot (reboot = kembali ke lib asli)."
     exit 0
@@ -177,10 +178,10 @@ echo "nsenter: ${NSE:-tidak ada}"
 } >> "$O1" 2>&1
 
 gagal() { echo "BATAL: $1" | tee -a "$O1"; exit 1; }
-[ "$SHA" = "$SHA_ASLI" ] || gagal "libdisplayqos.so berbeda dari yang dianalisis (sha1 $SHA). Kirim fps66m.txt."
-[ "$BA" = "$BYTE_ASLI" ] || gagal "byte di 0x14218 bukan $BYTE_ASLI. Kirim fps66m.txt."
-[ "$LO" = "0000" ] || gagal "versi DPU 0x$REV punya step bukan 0, butuh tambalan 2 instruksi. Kirim fps66m.txt."
-[ "$HI" != "8005" ] || gagal "versi DPU memang 0x80050000, berarti penyebabnya bukan ini. Kirim fps66m.txt."
+[ "$SHA" = "$SHA_ASLI" ] || gagal "libdisplayqos.so berbeda dari yang dianalisis (sha1 $SHA). Kirim fps66n.txt."
+[ "$BA" = "$BYTE_ASLI" ] || gagal "byte di 0x14218 bukan $BYTE_ASLI. Kirim fps66n.txt."
+[ "$LO" = "0000" ] || gagal "versi DPU 0x$REV punya step bukan 0, butuh tambalan 2 instruksi. Kirim fps66n.txt."
+[ "$HI" != "8005" ] || gagal "versi DPU memang 0x80050000, berarti penyebabnya bukan ini. Kirim fps66n.txt."
 [ -n "$NSE" ] || gagal "nsenter tidak tersedia."
 
 # mov w8, #0xHHHH, lsl #16  ->  0x52A00008 | (HHHH << 5), little endian
@@ -197,8 +198,12 @@ CTX=$(ls -Z "$LIB" | awk '{print $1}')
 chown root:root "$F"
 chmod 644 "$F"
 chcon "$CTX" "$F" || gagal "chcon $CTX gagal."
-$NSE mount -o bind "$F" "$LIB" || gagal "bind mount gagal."
-LIHAT=$($NSE od -A n -t x1 -j $OFF -N 4 "$LIB" | tr -d ' \n')
+cat > "$D/pasang.sh" <<'EOS'
+# dijalankan lewat nsenter di namespace init: $1 salinan, $2 lib asli, $3 offset
+mount -o bind "$1" "$2" || exit 1
+od -A n -t x1 -j "$3" -N 4 "$2" | tr -d ' \n'
+EOS
+LIHAT=$($NSE sh "$D/pasang.sh" "$F" "$LIB" "$OFF" 2>>"$O1") || gagal "bind mount gagal (detail di $O1)."
 {
 echo "tambalan: $BA -> $BARU (mov w8,#0x$REV), sha1 baru $(sha1sum "$F" | cut -d' ' -f1)"
 echo "konteks salinan: $(ls -Z "$F" 2>&1)"
