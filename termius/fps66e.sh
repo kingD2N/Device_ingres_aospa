@@ -17,10 +17,11 @@ r() { cat "$1" 2>/dev/null; }
 c() { "$@" </dev/null 2>&1 | cat; }
 
 OLD_MINPL=$(r $G/min_pwrlevel)
+OLD_BLUR=$(c settings get global disable_window_blurs)
 BLUR_OFF=0
 restore() {
     [ -n "$OLD_MINPL" ] && echo "$OLD_MINPL" > $G/min_pwrlevel 2>/dev/null
-    [ $BLUR_OFF -eq 1 ] && c wm disable-blur 0 >/dev/null
+    [ $BLUR_OFF -eq 1 ] && [ "$OLD_BLUR" != "1" ] && c wm disable-blur 0 >/dev/null
     BLUR_OFF=0
 }
 trap restore EXIT
