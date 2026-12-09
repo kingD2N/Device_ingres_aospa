@@ -7,7 +7,7 @@
 # Langsung tanpa menu (untuk snippet satu klik):
 #   bash <(curl -fsSL .../rom-menu.sh) evox            # sync + build
 #   bash <(curl -fsSL .../rom-menu.sh) evox status     # perintah lain: build, sync, status, upload, clean, bersih
-#   bash <(curl -fsSL .../rom-menu.sh) evox66          # EvoX dengan kernel Linux 6.6 basis Arian (KERNEL66=1)
+#   bash <(curl -fsSL .../rom-menu.sh) evox66          # EvoX dengan kernel Linux 6.6 kingD2N (KERNEL66=1)
 #   bash <(curl -fsSL .../rom-menu.sh) evox66 cek66    # cek commit source kernel 6.6 + fstab (tanpa build)
 #   GAPPS=0 bash <(curl -fsSL .../rom-menu.sh) lunaris # pengaturan ditulis di depan seperti biasa
 #   bash <(curl -fsSL .../rom-menu.sh) kunci           # alat server: kunci, backup, pulihkan, disk
@@ -56,7 +56,7 @@ ROMS=(
     "clover;The Clover Project;clover-;clover-17;build-clover.sh;The-Clover-Project/manifest;^[0-9]+(\.[0-9]+)?$;;user;user,userdebug;1;1=GApps,0=Vanilla"
     # Source dan sesi sama dengan EvoX biasa; sync di sini memindah source ke kernel 6.6,
     # sync lewat "Evolution X" biasa (kernel 1) mengembalikannya ke 5.10.
-    "evox66;Evolution X + kernel Linux 6.6 (basis Arian);evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
+    "evox66;Evolution X + kernel Linux 6.6 kingD2N;evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
 )
 ALIASES="evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
@@ -256,7 +256,7 @@ fi
 
 IFS=';' read -r key name prefix fallback sname official pattern preset vdef vlist gdef glist <<<"$rom"
 
-# EvoX lewat menu: pilih kernel 5.10 (bawaan) atau 6.6 basis Arian (percobaan).
+# EvoX lewat menu: pilih kernel 5.10 (bawaan) atau 6.6 kingD2N.
 # Bawaan pilihan = kernel yang sedang ada di source, supaya "build saja" tidak salah kernel.
 if [ "${interactive:-0}" = 1 ] && [ "$key" = evox ]; then
     ksrc=$(evox_kernel)
@@ -264,7 +264,7 @@ if [ "${interactive:-0}" = 1 ] && [ "$key" = evox ]; then
         ""|sync)
             echo "${c_in}== Pilih kernel EvoX ==${c_0}  (source sekarang: ${ksrc:+kernel }${ksrc:-belum ada})" | sed 's/kernel 510/kernel 5.10/; s/kernel 66/kernel 6.6/'
             echo "  1) Linux 5.10 (bawaan, stabil)"
-            echo "  2) Linux 6.6 basis Arian"
+            echo "  2) Linux 6.6 kingD2N (kernel, devicetree & modul vendor ingres)"
             d=1; [ "$ksrc" = 66 ] && d=2
             read -rp "Nomor kernel [$d]: " n; n="${n:-$d}"
             case "$n" in
@@ -285,7 +285,7 @@ if [ "${interactive:-0}" = 1 ] && [ "$key" = evox ]; then
 fi
 case " $preset " in
     *" KERNEL66=1 "*)
-        info "Kernel: Linux 6.6 basis Arian. Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
+        info "Kernel: Linux 6.6 kingD2N. Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
         info "        kembali ke 5.10: EvoX → sync + build → kernel 1)."
         info "        Commit source 6.6 & fstab dicek otomatis setelah sync dan sebelum build." ;;
 esac

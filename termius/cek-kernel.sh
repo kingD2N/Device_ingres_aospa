@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Cek kernel hasil build ROM di server: versi Linux, teks versi lengkap (seperti di
-# Setelan > Tentang ponsel), branch dan commit source, kunci FCC 100 W, dan apakah zip
-# ROM memang dari build kernel itu.
+# Setelan > Tentang ponsel), branch dan commit source, kunci FCC 100 W, mode Flat
+# Ingres Parts, dan apakah zip ROM memang dari build kernel itu. Kernel 5.10 maupun
+# kernel 6.6 kingD2N (EvoX KERNEL66=1) dikenali dari local manifest source.
 #
 # Pakai:
 #   bash <(curl -fsSL https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/cek-kernel.sh)
@@ -15,6 +16,7 @@ cd "$HOME" 2>/dev/null || cd /
 
 c_ok=$'\033[1;32m'; c_wr=$'\033[1;33m'; c_in=$'\033[1;34m'; c_0=$'\033[0m'
 KPATH="kernel/xiaomi/sm8450"
+K66="kernel/platform/kernel-6.6/vendor/xiaomi"
 DEVICE="ingres"
 RC=0
 
@@ -24,22 +26,33 @@ row()  { printf '  %-15s %s\n' "$1" "$2"; }
 jam()  { date -r "$1" '+%d/%m %H:%M' 2>/dev/null; }
 
 check_src() {
-    local src="${1%/}" p k br sub head12 kc img ver rel ko zip
+    local src="${1%/}" p k kp kv br sub head head12 kc mc img ver rel g ko zip
     p="$src/out/target/product/$DEVICE"
-    k="$src/$KPATH"
     echo "${c_in}== $src${c_0}"
     if [ ! -d "$p" ]; then
         cek "Belum ada hasil build ($p)"
         return
     fi
 
-    # Source kernel: branch dari local manifest, versi dari Makefile, commit dari git.
-    br=$(sed -n 's#.*path="'"$KPATH"'"[^>]*revision="\([^"]*\)".*#\1#p' "$src"/.repo/local_manifests/*.xml 2>/dev/null | head -n 1)
+    # Source kernel: 6.6 kingD2N kalau local manifest memakainya (EvoX KERNEL66=1),
+    # selain itu 5.10. Branch dari local manifest, versi dari Makefile, commit dari git.
+    if grep -qs "path=\"$K66/sm8450-kernel\"" "$src"/.repo/local_manifests/*.xml; then
+        kp="$K66/sm8450-kernel"; kv=6.6
+    else
+        kp="$KPATH"; kv=5.10
+    fi
+    k="$src/$kp"
+    br=$(sed -n 's#.*path="'"$kp"'"[^>]*revision="\([^"]*\)".*#\1#p' "$src"/.repo/local_manifests/*.xml 2>/dev/null | head -n 1)
     sub=$(sed -n 's/^SUBLEVEL = //p' "$k/Makefile" 2>/dev/null)
-    head12=$(git -C "$k" rev-parse --short=12 HEAD 2>/dev/null)
+    head=$(git -C "$k" rev-parse HEAD 2>/dev/null)
+    head12=${head:0:12}
     kc=$(git -C "$k" log -1 --format='%cs %s' 2>/dev/null | cut -c1-60)
-    row "Source kernel" "${br:-?}  (Linux 5.10.${sub:-?})"
+    row "Source kernel" "${br:-?}  (Linux $kv.${sub:-?})"
     row "Commit" "${head12:-?}  ${kc}"
+    if [ "$kv" = 6.6 ]; then
+        mc=$(git -C "$src/$K66/sm8450-modules" log -1 --format='%h %cs %s' 2>/dev/null | cut -c1-60)
+        row "Modul vendor" "${mc:-?}"
+    fi
 
     # Kernel di boot.img hasil build (kernel GKI disimpan apa adanya di boot.img).
     img="$p/boot.img"
@@ -47,7 +60,7 @@ check_src() {
         cek "boot.img tidak ada di $p"
         return
     fi
-    ver=$(grep -a -m 1 -o 'Linux version 5\.[0-9]*\.[0-9]*[^[:cntrl:]]*' "$img" | head -n 1)
+    ver=$(grep -a -m 1 -o 'Linux version [56]\.[0-9]*\.[0-9]*[^[:cntrl:]]*' "$img" | head -n 1)
     row "boot.img" "$(jam "$img")"
     if [ -z "$ver" ]; then
         cek "Teks versi kernel tidak ditemukan di boot.img"
@@ -56,17 +69,21 @@ check_src() {
     echo "  $ver"
     rel=$(echo "$ver" | awk '{print $3}')
 
-    if [ -n "$sub" ] && [ "${rel%%-*}" = "5.10.$sub" ]; then
+    if [ -n "$sub" ] && [ "${rel%%-*}" = "$kv.$sub" ]; then
         ok "Versi Linux ${rel%%-*} sama dengan source"
     else
-        cek "Versi Linux ${rel%%-*} beda dengan source (5.10.${sub:-?}): build ulang setelah sync"
+        cek "Versi Linux ${rel%%-*} beda dengan source ($kv.${sub:-?}): build ulang setelah sync"
     fi
-    if [ -n "$head12" ]; then
-        case "$rel" in
-            *"-g$head12"*) ok "Kernel dibangun dari commit source sekarang ($head12)" ;;
-            *-g[0-9a-f]*)  cek "Kernel dibangun dari commit lain (${rel##*-g}), source sekarang $head12: build ulang" ;;
-            *)             ok "Commit tidak tercatat di versi kernel (dilewati)" ;;
-        esac
+    if [ -n "$head" ]; then
+        g=$(grep -oE -- '-g[0-9a-f]{7,40}' <<<"$rel" | head -n 1)
+        g=${g#-g}
+        if [ -z "$g" ]; then
+            ok "Commit tidak tercatat di versi kernel (dilewati)"
+        elif [ "${head#"$g"}" != "$head" ]; then
+            ok "Kernel dibangun dari commit source sekarang ($head12)"
+        else
+            cek "Kernel dibangun dari commit lain ($g), source sekarang $head12: build ulang"
+        fi
     fi
     if echo "$ver" | grep -q -e '://' -e '(/'; then
         cek "Teks compiler masih memuat alamat repo / path build"
@@ -82,6 +99,16 @@ check_src() {
         ok "Kunci FCC 100 W ada (qti_battery_charger_main.ko)"
     else
         cek "Kunci FCC 100 W tidak ada di qti_battery_charger_main.ko"
+    fi
+
+    # Mode Flat Ingres Parts: node disp_param di driver display.
+    ko=$(find "$p" -name msm_drm.ko -path '*/lib/modules/*' 2>/dev/null | head -n 1)
+    if [ -z "$ko" ]; then
+        cek "Modul msm_drm.ko tidak ditemukan"
+    elif grep -a -q 'disp_param' "$ko"; then
+        ok "Mode Flat ada (disp_param di msm_drm.ko)"
+    else
+        cek "Mode Flat tidak ada di msm_drm.ko (node disp_param)"
     fi
 
     # Zip ROM terbaru harus dibuat setelah boot.img (zip berisi boot.img itu).
