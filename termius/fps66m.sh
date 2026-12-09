@@ -52,10 +52,10 @@ b4() { od -A n -t x1 -j $OFF -N 4 "$1" 2>/dev/null | tr -d ' \n'; }
 pf() { if [ -x $BB ]; then $BB printf "$@"; else printf "$@"; fi; }
 
 # jalankan di mount namespace init (tempat composer berjalan)
-if nsenter -t 1 -m true 2>/dev/null; then
-    NSE="nsenter -t 1 -m"
-elif $BB nsenter -t 1 -m true 2>/dev/null; then
-    NSE="$BB nsenter -t 1 -m"
+if nsenter -t 1 -m -- true 2>/dev/null; then
+    NSE="nsenter -t 1 -m --"
+elif $BB nsenter -t 1 -m -- true 2>/dev/null; then
+    NSE="$BB nsenter -t 1 -m --"
 else
     NSE=""
 fi
