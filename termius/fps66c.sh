@@ -36,8 +36,8 @@ ls $D 2>&1
 cat $D/perf.xml 2>&1 | head -80
 } > "$O" 2>&1
 
-echo "Tahap 1: musik DIPUTAR. Kembali ke layar Home, jangan sentuh HP 15 detik."
-sleep 5
+echo "Tahap 1: musik DIPUTAR. Kembali ke layar Home, jangan sentuh HP 20 detik."
+sleep 10
 { echo "== tahap 1: musik diputar"; measure; } >> "$O" 2>&1
 
 echo "Tahap 2: JEDA musik sekarang (lewat notifikasi), lalu kembali ke Home dan"
