@@ -12,6 +12,16 @@
 O=/sdcard/Download/fps66h.txt
 P=debug.disable_screen_decorations
 
+if [ "$(id -u)" != 0 ]; then
+    echo "Belum root. Ketik su dulu (izinkan di KernelSU), lalu jalankan lagi perintahnya."
+    exit 1
+fi
+if ! service check window 2>/dev/null | grep -q ": found"; then
+    echo "Layanan sistem (window) tidak bisa dijangkau dari terminal ini."
+    echo "Tutup sesi terminal, buka sesi baru, ketik su, lalu jalankan lagi."
+    exit 1
+fi
+
 # perintah binder (settings/dumpsys/cmd) gagal kalau stdout langsung file di /sdcard
 c() { "$@" </dev/null 2>&1 | cat; }
 vib() {
