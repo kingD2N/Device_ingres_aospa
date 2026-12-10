@@ -67,11 +67,10 @@ pkg "Launcher3" com.android.launcher3 1
 pkg "Game Space EvoX (harus dibuang)" io.chaldeaprjkt.gamespace 0
 pkg "Glimpse" org.lineageos.glimpse 1
 pkg "Aperture" org.lineageos.aperture 1
+pkg "MIUI Camera" com.android.camera 1
 if [ "$K66" = 1 ]; then
-    pkg "GCam AGC" com.agc.gcam92 1
-    pkg "MIUI Camera (harus dibuang di 6.6)" com.android.camera 0
-else
-    pkg "MIUI Camera" com.android.camera 1
+    # sejak 10/12/2026 kamera bawaan 6.6 kembali MIUI Camera; GCam hanya kalau dibuild GCAM=1
+    pkg "GCam AGC (hanya kalau dibuild GCAM=1)" com.agc.gcam92 0
 fi
 info "Paket Dolby: $(c pm list packages | grep -i dolby | sed 's/package://' | tr '\n' ' ')"
 info "Paket LED/GameKeys: $(c pm list packages | grep -i -E 'led|gamekey' | sed 's/package://' | tr '\n' ' ')"
