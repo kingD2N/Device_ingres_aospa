@@ -219,19 +219,27 @@ ofox() {
     info "OrangeFox jalan di sesi byobu 'ofox'. Pilih menu, lalu tekan F6 untuk keluar (build tetap jalan)."
     exec byobu attach -t ofox
 }
+# Jalankan skrip dari GitHub. Kalau unduhan gagal (jaringan/raw GitHub), berhenti dengan
+# pesan jelas; "exec bash <(curl ...)" biasa diam-diam tidak menjalankan apa pun.
+rrun() {
+    local u="$1" s
+    shift
+    s=$(curl -fsSL "$u?$(date +%s)") && [ -n "$s" ] || die "Gagal unduh ${u##*/}, coba lagi sebentar"
+    exec bash <(printf '%s\n' "$s") "$@"
+}
 tools() {
     curl -fsSL -o "$HOME/server-tools.sh" "$TOOLS_URL?$(date +%s)" || die "Gagal unduh alat server, coba lagi sebentar"
     exec bash "$HOME/server-tools.sh" "$@"
 }
 case "${1:-}" in
-    status) exec bash <(curl -fsSL "$STATUS_URL?$(date +%s)") ;;
-    live)   exec bash <(curl -fsSL "$STATUS_URL?$(date +%s)") w ;;
-    cek-kernel|kcek|versi) shift; exec bash <(curl -fsSL "$KCEK_URL?$(date +%s)") "$@" ;;
+    status) rrun "$STATUS_URL" ;;
+    live)   rrun "$STATUS_URL" w ;;
+    cek-kernel|kcek|versi) shift; rrun "$KCEK_URL" "$@" ;;
     kunci|keys|backup|pulihkan|restore|disk|cekttd|cek-ttd) tools "$@" ;;
-    kernel|kr) shift; exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") "$@" ;;
-    kernel-lts|klts|kl) exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") lts ;;
-    kernel-66|k6) exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") k6 ;;
-    twrp|tw) shift; exec bash <(curl -fsSL "$TWRP_URL?$(date +%s)") "$@" ;;
+    kernel|kr) shift; rrun "$KERNEL_URL" "$@" ;;
+    kernel-lts|klts|kl) rrun "$KERNEL_URL" lts ;;
+    kernel-66|k6) rrun "$KERNEL_URL" k6 ;;
+    twrp|tw) shift; rrun "$TWRP_URL" "$@" ;;
     ofox|of|orangefox) shift; ofox "$@" ;;
 esac
 if [ $# -ge 1 ]; then
@@ -242,12 +250,12 @@ if [ $# -ge 1 ]; then
     args=("$@")
 else
     rom=$(pick_rom) || exit 1
-    [ "$rom" = status ] && exec bash <(curl -fsSL "$STATUS_URL?$(date +%s)")
-    [ "$rom" = kcek ] && exec bash <(curl -fsSL "$KCEK_URL?$(date +%s)")
-    [ "$rom" = kernel ] && exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)")
-    [ "$rom" = kernel-lts ] && exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") lts
-    [ "$rom" = kernel-66 ] && exec bash <(curl -fsSL "$KERNEL_URL?$(date +%s)") k6
-    [ "$rom" = twrp ] && exec bash <(curl -fsSL "$TWRP_URL?$(date +%s)")
+    [ "$rom" = status ] && rrun "$STATUS_URL"
+    [ "$rom" = kcek ] && rrun "$KCEK_URL"
+    [ "$rom" = kernel ] && rrun "$KERNEL_URL"
+    [ "$rom" = kernel-lts ] && rrun "$KERNEL_URL" lts
+    [ "$rom" = kernel-66 ] && rrun "$KERNEL_URL" k6
+    [ "$rom" = twrp ] && rrun "$TWRP_URL"
     [ "$rom" = ofox ] && ofox
     case "$rom" in tools:*) tools "${rom#tools:}" ;; esac
     action=$(pick_action "${rom%%;*}") || exit 1
@@ -393,6 +401,50 @@ if [ -n "$prefix" ]; then
     fi
 else
     path="Device_ingres_aospa/main/$sname"
+fi
+
+# ---------------------------------------------- cek akun server sebelum sync/build
+# Token GitHub: tanpa token, GitHub bisa menolak sync dari server (error 403).
+if [ -z "$action" ] || [ "$action" = sync ]; then
+    if ! grep -q '@github\.com' "$HOME/.git-credentials" 2>/dev/null; then
+        echo "${c_wr}[!!]${c_0} Belum ada token GitHub di akun ini: sync bisa ditolak GitHub (error 403)."
+        if [ "${interactive:-0}" = 1 ] && [ "${MENU_DRY:-0}" != 1 ]; then
+            read -rp "Pasang token sekarang? [Y/n] " a
+            case "$a" in
+                n|N) info "Lanjut tanpa token" ;;
+                *) bash <(curl -fsSL "$RAW/Device_ingres_aospa/main/termius/github-token.sh?$(date +%s)") \
+                       || die "Token belum terpasang. Ulangi menu setelah token siap." ;;
+            esac
+        else
+            echo "       Pasang: bash <(curl -fsSL $RAW/Device_ingres_aospa/main/termius/github-token.sh)"
+        fi
+    fi
+fi
+# Kunci tanda tangan: tanpa kunci, build membuat kunci BARU dan ROM-nya tidak bisa di-flash
+# di atas ROM lama tanpa format data. Berhenti kecuali diminta (ketik BARU / KEYS_BARU=1).
+sign_on=1; kdir="${KEYS_DIR:-$HOME/.ingres-keys}"; keys_baru="${KEYS_BARU:-0}"
+[ "${SIGN:-1}" = 0 ] && sign_on=0
+for kv in "${opts[@]+"${opts[@]}"}"; do
+    case "$kv" in
+        SIGN=0) sign_on=0 ;;
+        KEYS_DIR=*) kdir="${kv#KEYS_DIR=}" ;;
+        KEYS_BARU=1) keys_baru=1 ;;
+    esac
+done
+if [ "$sign_on" = 1 ] && { [ -z "$action" ] || [ "$action" = build ]; } \
+    && [ "$(find "$kdir" -maxdepth 1 -name '*.pk8' 2>/dev/null | wc -l)" -eq 0 ]; then
+    echo "${c_wr}[!!]${c_0} Kunci tanda tangan kingD2N belum ada di $kdir."
+    echo "       Build tanpa kunci membuat kunci BARU: ROM-nya tidak bisa di-flash di atas ROM lama tanpa format data."
+    echo "       Pulihkan dulu: upload ingres-keys-backup-*.tgz lewat SFTP ke $HOME, lalu menu k (pulihkan)"
+    echo "       atau: bash <(curl -fsSL $RAW/Device_ingres_aospa/main/termius/setup-server.sh)"
+    if [ "$keys_baru" != 1 ]; then
+        if [ "${interactive:-0}" = 1 ] && [ "${MENU_DRY:-0}" != 1 ]; then
+            read -rp "Ketik BARU untuk tetap build dengan kunci baru, Enter untuk batal: " a
+            [ "$a" = BARU ] || die "Dibatalkan. Pulihkan kunci dulu."
+        else
+            die "Build dibatalkan: kunci belum ada (paksa kunci baru: tambahkan KEYS_BARU=1)"
+        fi
+    fi
 fi
 
 script="$HOME/$sname"

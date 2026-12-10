@@ -102,7 +102,7 @@ step "3/4 Cookie googlesource (opsional)"
 if grep -q '^android\.googlesource\.com' "$HOME/.gitcookies" 2>/dev/null; then
     ok "Cookie googlesource sudah ada"
 else
-    info "Belum ada. Hanya perlu kalau sync dari android.googlesource.com kena batas kuota (error 429)."
+    info "Belum ada. Wajib untuk build OrangeFox; untuk ROM hanya perlu kalau sync AOSP kena batas kuota (429)."
     if ask_yes "Pasang cookie googlesource sekarang?"; then
         run_remote gitcookies.sh || warn "Cookie belum terpasang; sync tetap bisa jalan tanpa cookie."
     else
