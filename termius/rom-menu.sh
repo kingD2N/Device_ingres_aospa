@@ -17,6 +17,12 @@
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-lts      # langsung build kernel LineageOS 24 A17 LTS
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-66       # langsung build kernel Linux 6.6 + root (ROM 6.6)
 #   bash <(curl -fsSL .../rom-menu.sh) cek-kernel      # cek versi kernel hasil build ROM (cek-kernel.sh)
+#   bash <(curl -fsSL .../rom-menu.sh) catatan         # catatan perbaikan semua ROM (GitHub vs source server)
+#   CATATAN=0 bash <(curl -fsSL .../rom-menu.sh) rros  # tanpa catatan perbaikan (lebih cepat)
+#
+# Catatan perbaikan:
+#  - Setiap fitur/perbaikan yang di-push ke device tree ROM langsung tampil di menu (judul
+#    commit terbaru), dengan tanda: ✓ sudah ada di source server, ● belum (perlu sync + build).
 #
 # Pembaruan otomatis:
 #  - Menu ini dan script build ROM selalu diunduh versi terbaru dari GitHub.
@@ -159,6 +165,157 @@ newest() {
 
 heads() { timeout 40 git ls-remote --heads "$1" 2>/dev/null | sed 's|.*refs/heads/||'; }
 
+# Branch device tree terbaru untuk satu ROM: versi tertinggi berawalan <awalan>, selain BLOCKED.
+rom_branch() {  # rom_branch <awalan> <cadangan> <daftar branch>
+    local b
+    b=$(grep "^$1" <<<"$3" | while read -r x; do
+            [[ "$BLOCKED" == *" $x "* ]] && continue
+            k=$(verkey "${x#"$1"}") && echo "$k $x"
+        done | sort | tail -n 1 | cut -d' ' -f2)
+    echo "${b:-$2}"
+}
+
+# Folder source ROM di server (sama dengan SRC bawaan script build-<rom>.sh)
+rom_srcdir() {
+    case "$1" in
+        evox66) echo evox ;;        # EvoX 5.10 dan 6.6 memakai source yang sama
+        penguin) echo aospa ;;      # PenguinOS dibuild dari source AOSPA
+        *) echo "$1" ;;
+    esac
+}
+
+# ---------------------------------------------------------------- catatan perbaikan
+# Judul commit terbaru di GitHub = catatan fitur/perbaikan. Setiap baris diberi tanda
+# ✓ (sudah ada di source server) atau ● (belum: ikut setelah sync + build).
+CATATAN_N=5
+# git tanpa pertanyaan login (repo publik), dengan batas waktu
+cgit() { GIT_TERMINAL_PROMPT=0 timeout 120 git "$@"; }
+
+# Ambil riwayat ringan (tanpa isi file) ke folder <tujuan>.
+catatan_clone() {   # catatan_clone <repo> <tujuan> <kedalaman> [branch]
+    if [ -n "${4:-}" ]; then
+        cgit clone -q --bare --filter=blob:none --depth "$3" --single-branch -b "$4" "$GH/kingD2N/$1" "$2"
+    else
+        cgit clone -q --bare --filter=blob:none --depth "$3" --no-single-branch "$GH/kingD2N/$1" "$2"
+    fi >/dev/null 2>&1
+}
+
+# Daftar perbaikan: "hash<TAB>tanggal<TAB>judul" per baris. Commit batas riwayat dangkal
+# (file "shallow") dibuang: di log per folder ia tampak seperti mengubah semua file.
+catatan_log() {     # catatan_log <git dir> <ref> [path git...]
+    local g="$1" r="$2"
+    shift 2
+    git -C "$g" log --format='%H%x09%ad%x09%s' --date=short "$r" -- "$@" 2>/dev/null \
+        | { if [ -s "$g/shallow" ]; then grep -v -F -f "$g/shallow"; else cat; fi; } \
+        | head -n "$CATATAN_N"
+}
+
+# Commit device tree di source server. repo sync memakai --depth=1, jadi riwayatnya tidak
+# ada di server: status dihitung dengan riwayat dari GitHub.
+catatan_lokal() {   # catatan_lokal <folder source>
+    git -C "$HOME/$1/device/xiaomi/ingres" rev-parse -q --verify HEAD 2>/dev/null
+}
+
+# Perbaikan sudah ada di source server = perbaikan itu leluhur (atau sama dengan) commit server.
+catatan_ada() {     # catatan_ada <git dir GitHub> <commit server> <hash perbaikan>
+    [ -n "$2" ] && git -C "$1" merge-base --is-ancestor "$3" "$2" 2>/dev/null
+}
+
+# Jumlah perbaikan di <log> yang belum ada di source server.
+catatan_belum() {   # catatan_belum <git dir GitHub> <commit server> <log>
+    local h n=0
+    while IFS=$'\t' read -r h _; do
+        [ -n "$h" ] && ! catatan_ada "$1" "$2" "$h" && n=$((n + 1))
+    done <<<"$3"
+    echo "$n"
+}
+
+# Tampilkan daftar perbaikan + status source server.
+catatan_tampil() {  # catatan_tampil <judul> <folder source> <git dir GitHub> <log>
+    local lok belum=0 h t s tanda
+    lok=$(catatan_lokal "$2")
+    echo "${c_in}== Perbaikan terbaru: $1 ==${c_0}"
+    while IFS=$'\t' read -r h t s; do
+        [ -n "$h" ] || continue
+        if [ -z "$lok" ]; then tanda="  "
+        elif catatan_ada "$3" "$lok" "$h"; then tanda="${c_ok}✓${c_0} "
+        else tanda="${c_wr}●${c_0} "; belum=$((belum + 1)); fi
+        [ ${#s} -gt 90 ] && s="${s:0:87}..."
+        printf '  %s%s  %s\n' "$tanda" "$t" "$s"
+    done <<<"$4"
+    if [ -z "$lok" ]; then
+        info "Source belum ada di server (~/$2): semua perbaikan ikut saat sync + build."
+    elif [ "$belum" = 0 ]; then
+        echo "${c_ok}[OK]${c_0} Source di server (~/$2) sudah memuat semua perbaikan di atas."
+    elif ! git -C "$3" cat-file -e "$lok^{commit}" 2>/dev/null; then
+        echo "${c_wr}[!!]${c_0} Source di server lebih lama dari daftar ini (atau dari branch lain): pilih sync + build."
+    else
+        echo "${c_wr}[!!]${c_0} Source di server belum memuat $belum perbaikan (tanda ●): pilih sync + build."
+    fi
+}
+
+# Catatan untuk satu ROM (dipanggil setelah ROM dipilih).
+catatan_rom() {     # catatan_rom <repo> <branch> <folder source> <nama ROM> [path git...]
+    local repo="$1" br="$2" dir="$3" nm="$4" t log=""
+    shift 4
+    t=$(mktemp -d "${TMPDIR:-/tmp}/catatan-ingres.XXXXXX") || return 0
+    catatan_clone "$repo" "$t/r" 40 "$br" && log=$(catatan_log "$t/r" HEAD "$@")
+    if [ -n "$log" ]; then
+        catatan_tampil "$nm ($br)" "$dir" "$t/r" "$log"
+    else
+        echo "${c_wr}[!!]${c_0} Catatan perbaikan $nm tidak bisa diambil dari GitHub (dilewati)."
+    fi
+    rm -rf "$t"
+}
+
+# Ringkasan semua ROM + repo yang dipakai bersama (menu p / perintah "catatan").
+catatan_semua() {
+    local t r key name prefix fallback b dir log h tg s n g lok heads_dev ada spec repo br label
+    t=$(mktemp -d "${TMPDIR:-/tmp}/catatan-ingres.XXXXXX") || die "Tidak bisa membuat folder sementara"
+    info "Mengambil catatan perbaikan dari GitHub..."
+    catatan_clone "$DEV" "$t/dev" 20 || { rm -rf "$t"; die "Gagal mengambil catatan dari GitHub, coba lagi sebentar"; }
+    catatan_clone Device_ingres_aospa "$t/aospa" 40 main || true
+    heads_dev=$(git -C "$t/dev" for-each-ref --format='%(refname:short)' refs/heads)
+    echo "${c_in}== Catatan perbaikan per ROM ==${c_0}  (✓ source server terbaru, ● ada perbaikan baru: sync + build)"
+    for r in "${ROMS[@]}"; do
+        IFS=';' read -r key name prefix fallback _ <<<"$r"
+        dir=$(rom_srcdir "$key")
+        if [ -n "$prefix" ]; then
+            b=$(rom_branch "$prefix" "$fallback" "$heads_dev")
+            [ "$key" = evox66 ] && b=evox-cnb-6.6
+            g="$t/dev"; log=$(catatan_log "$g" "refs/heads/$b")
+        else
+            g="$t/aospa"; log=$(catatan_log "$g" HEAD . ':(exclude)termius')
+        fi
+        [ -n "$log" ] || { printf '  %-9s %s\n' "$key" "(catatan tidak terbaca)"; continue; }
+        IFS=$'\t' read -r h tg s <<<"$(head -n 1 <<<"$log")"
+        [ ${#s} -gt 70 ] && s="${s:0:67}..."
+        lok=$(catatan_lokal "$dir")
+        if [ -z "$lok" ]; then
+            ada="  (source belum ada)"
+        else
+            n=$(catatan_belum "$g" "$lok" "$log")
+            if [ "$n" = 0 ]; then ada="${c_ok}✓${c_0}"; else ada="${c_wr}● $n baru${c_0}"; fi
+        fi
+        printf '  %-9s %s  %s  %s\n' "$key" "$tg" "$s" "$ada"
+    done
+    echo "${c_in}== Perbaikan bersama (dipakai banyak ROM) ==${c_0}"
+    for spec in "Ingres_device_xiaomi_sm8450-common;lineage-24.0;Device common A17" \
+                "LED_ingres_for_Notifikasi_system;addons;Paket tambahan (addons)" \
+                "Ingres_Parts;main;Ingres Parts"; do
+        IFS=';' read -r repo br label <<<"$spec"
+        if catatan_clone "$repo" "$t/$repo" 3 "$br"; then
+            echo "  $label:"
+            git -C "$t/$repo" log -n 3 --format='%ad  %s' --date=short HEAD 2>/dev/null \
+                | cut -c1-100 | sed 's/^/     /'
+        else
+            echo "  $label: (tidak terbaca)"
+        fi
+    done
+    rm -rf "$t"
+    echo "Detail per ROM: pilih ROM-nya di menu (5 perbaikan terakhir + status source server)."
+}
+
 find_rom() {
     local r k="$1" a
     for a in $ALIASES; do [ "${a%%=*}" = "$k" ] && k="${a#*=}"; done
@@ -204,6 +361,7 @@ pick_rom() {
     echo "   k) Kunci tanda tangan: cek / backup / pulihkan" >&2
     echo "   d) Ruang disk & folder ROM di server" >&2
     echo "   v) Cek versi kernel hasil build ROM" >&2
+    echo "   p) Catatan perbaikan semua ROM (GitHub vs source di server)" >&2
     echo "${c_in}== Kernel ==${c_0}" >&2
     echo "  kl) Build kernel LineageOS 24 A17 LTS (kernel ROM terbaru + KernelSU & fitur seperti MIX)" >&2
     echo "  k6) Build kernel Linux 6.6 + root (untuk ROM 6.6 / EvoX 6.6, fitur seperti MIX)" >&2
@@ -222,6 +380,7 @@ pick_rom() {
         k|K) echo tools:kunci; return 0 ;;
         d|D) echo tools:disk; return 0 ;;
         v|V) echo kcek; return 0 ;;
+        p|P) echo catatan; return 0 ;;
     esac
     [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#vis[@]} ] || die "Pilihan ROM tidak ada"
     echo "${ROMS[${vis[$((n - 1))]}]}"
@@ -295,6 +454,7 @@ case "${1:-}" in
     kernel-66|k6) rrun "$KERNEL_URL" k6 ;;
     twrp|tw) shift; rrun "$TWRP_URL" "$@" ;;
     ofox|of|orangefox) shift; ofox "$@" ;;
+    catatan|perbaikan|changelog|p) catatan_semua; exit 0 ;;
 esac
 if [ $# -ge 1 ]; then
     rom=$(find_rom "$1") || die "ROM '$1' tidak dikenal. Pilihan: $(printf '%s ' "${ROMS[@]%%;*}")"
@@ -306,6 +466,7 @@ else
     rom=$(pick_rom) || exit 1
     [ "$rom" = status ] && rrun "$STATUS_URL"
     [ "$rom" = kcek ] && rrun "$KCEK_URL"
+    [ "$rom" = catatan ] && { catatan_semua; exit 0; }
     [ "$rom" = kernel ] && rrun "$KERNEL_URL"
     [ "$rom" = kernel-lts ] && rrun "$KERNEL_URL" lts
     [ "$rom" = kernel-66 ] && rrun "$KERNEL_URL" k6
@@ -417,15 +578,8 @@ done
 
 # ---------------------------------------------- pilih versi ROM otomatis
 if [ -n "$prefix" ]; then
-    branch=""
     devheads=$(heads "$GH/kingD2N/$DEV")
-    if [ -n "$devheads" ]; then
-        branch=$(grep "^${prefix}" <<<"$devheads" | while read -r b; do
-                     [[ "$BLOCKED" == *" $b "* ]] && continue
-                     k=$(verkey "${b#"$prefix"}") && echo "$k $b"
-                 done | sort | tail -n 1 | cut -d' ' -f2)
-    fi
-    [ -n "$branch" ] || branch="$fallback"
+    branch=$(rom_branch "$prefix" "$fallback" "$devheads")
     path="$DEV/$branch/$sname"
     echo "${c_in}[..]${c_0} $name: versi device tree terbaru = $branch"
 
@@ -455,6 +609,22 @@ if [ -n "$prefix" ]; then
     fi
 else
     path="Device_ingres_aospa/main/$sname"
+fi
+
+# ---------------------------------------------- catatan perbaikan ROM ini
+# 5 perbaikan terakhir di GitHub + apakah source di server sudah memuatnya.
+if [ "${CATATAN:-1}" != 0 ]; then
+    case "${action:-}" in
+        ""|build|sync|status)
+            if [ -n "$prefix" ]; then
+                dtb="$branch"
+                case " $preset " in *" KERNEL66=1 "*) dtb="evox-cnb-6.6" ;; esac   # device tree EvoX 6.6
+                catatan_rom "$DEV" "$dtb" "$(rom_srcdir "$key")" "$name"
+            else
+                # AOSPA/PenguinOS: device tree = repo ini (folder termius/ = menu server, bukan perbaikan ROM)
+                catatan_rom Device_ingres_aospa main "$(rom_srcdir "$key")" "$name" . ':(exclude)termius'
+            fi ;;
+    esac
 fi
 
 # ---------------------------------------------- cek akun server sebelum sync/build
