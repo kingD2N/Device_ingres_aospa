@@ -1,0 +1,110 @@
+#!/sbin/sh
+# ingres-ambil-log.zip - ambil log bootloop ROM ingres langsung dari OrangeFox/TWRP.
+# Flash setelah ROM bootloop (sebelum boot ROM lain): menyalin log boot yang gagal ke
+# Download/log-bootloop-<tanggal>/ lalu menampilkan ringkasan penyebabnya di layar.
+# Hanya membaca dan menyalin log: tidak mengubah ROM, data, atau kernel.
+
+OUTFD=$2
+R="${INGRES_LOG_ROOT:-}"      # hanya untuk uji di luar HP
+ui() {
+    if [ -n "$OUTFD" ] && [ -e "/proc/self/fd/$OUTFD" ]; then
+        printf 'ui_print %s\nui_print\n' "$1" >> "/proc/self/fd/$OUTFD"
+    else
+        echo "$1"
+    fi
+}
+baca() { case "$1" in *.gz) zcat "$1" 2>/dev/null ;; *) cat "$1" 2>/dev/null ;; esac; }
+waktu() {   # entri dropbox "jenis@<epoch ms>.txt[.gz]" -> tanggal jam
+    ms=${1#*@}; ms=${ms%%.*}
+    date -d "@$((ms / 1000))" '+%d-%m %H:%M' 2>/dev/null || echo "?"
+}
+
+ui "================================="
+ui "   Ambil log bootloop - kingD2N"
+ui "================================="
+
+# /data harus terbaca (ROM ingres kita decrypt)
+grep -q ' /data ' /proc/mounts 2>/dev/null || mount /data 2>/dev/null
+S="$R/data/media/0"
+if ! [ -d "$S" ] || ! [ -d "$R/data/system" ]; then
+    ui "GAGAL: /data tidak terbaca."
+    ui "Mount Data dulu di menu Mount, lalu flash lagi."
+    exit 1
+fi
+
+T=$(date '+%Y%m%d-%H%M%S' 2>/dev/null || echo baru)
+N="log-bootloop-$T"
+D="$S/Download/$N"
+mkdir -p "$D"
+
+ui "- Menyalin log ke Download/$N"
+cp -r "$R/sys/fs/pstore" "$D/" 2>/dev/null
+cp -r "$R/data/system/dropbox" "$D/" 2>/dev/null
+mkdir -p "$D/tombstones" "$D/anr"
+for f in "$R"/data/tombstones/tombstone_[0-9]*; do
+    case "$f" in *.pb) ;; *) [ -f "$f" ] && cp "$f" "$D/tombstones/" ;; esac
+done
+cp "$R"/data/anr/* "$D/anr/" 2>/dev/null
+cp "$R/data/system/uiderrors.txt" "$D/" 2>/dev/null
+cp -r "$R/data/misc/logd" "$D/logcat-tersimpan" 2>/dev/null
+cp /proc/last_kmsg "$D/last_kmsg.txt" 2>/dev/null
+cp /tmp/recovery.log "$D/recovery.log" 2>/dev/null
+for p in /system_root/system/build.prop /system/system/build.prop /system/build.prop; do
+    [ -f "$R$p" ] && { cp "$R$p" "$D/build.prop"; break; }
+done
+
+O="$D/ringkasan.txt"
+{
+echo "== Kernel & init boot yang gagal (pstore)"
+if ls "$D"/pstore/console-ramoops* >/dev/null 2>&1; then
+    cat "$D"/pstore/console-ramoops* 2>/dev/null \
+        | grep -a -E 'Critical process|crashed [0-9]+ times|exited [0-9]+ times|Kernel panic|BUG:|Unable to handle|sys\.powerctl|reboot,|init: Service .* (exited|received signal|killed)|Watchdog|apexd.*(fail|error)|Failed to mount|zygote.*(died|exited)|system_server.*(died|crash)' \
+        | tail -n 25
+else
+    echo "(pstore kosong)"
+fi
+echo
+echo "== Crash sistem terbaru (dropbox)"
+n=0
+for f in $(ls -t "$D/dropbox" 2>/dev/null | grep -E '^(system_server_crash|system_server_native_crash|system_server_watchdog|system_server_wtf|system_app_crash|system_app_native_crash|SYSTEM_TOMBSTONE|SYSTEM_RESTART|data_app_crash)@'); do
+    n=$((n + 1)); [ $n -gt 6 ] && break
+    echo "-- ${f%%@*}  ($(waktu "$f"))"
+    baca "$D/dropbox/$f" | grep -a -m 14 -E 'Process:|Package:|Exception|Error|Caused by|Cmd line|>>> |signal|Abort message|at com\.|at android\.|at java\.|\*\*\*'
+done
+[ $n = 0 ] && echo "(tidak ada crash sistem di dropbox)"
+echo
+echo "== Kesalahan tanda tangan / uid (uiderrors.txt)"
+tail -n 10 "$D/uiderrors.txt" 2>/dev/null || echo "(tidak ada)"
+echo
+echo "== Tombstone terbaru"
+for f in $(ls -t "$D/tombstones" 2>/dev/null | head -n 4); do
+    echo "-- $f"
+    grep -a -m 3 -E '^Cmd line|>>> |^Abort message' "$D/tombstones/$f"
+done
+echo
+echo "== ROM terpasang"
+grep -E '^ro\.(build\.(date|tags|type)|lineage\.display\.version|modversion)=' "$D/build.prop" 2>/dev/null
+} > "$O" 2>&1
+
+# arsip untuk dikirim
+( cd "$S/Download" && tar -czf "$N.tar.gz" "$N" ) 2>/dev/null
+
+# supaya bisa dibuka dari Android (MT Manager / aplikasi file)
+chown -R 1023:1023 "$D" "$D.tar.gz" 2>/dev/null
+chmod -R 775 "$D" 2>/dev/null; chmod 664 "$D.tar.gz" 2>/dev/null
+chcon -R u:object_r:media_rw_data_file:s0 "$D" "$D.tar.gz" 2>/dev/null
+
+# ringkasan singkat di layar recovery
+ui " "
+ui "== RINGKASAN (screenshot layar ini) =="
+pk=$(sed -n '/^== Kernel/,/^$/p' "$O" | grep -v '^==' | grep -v '^$' | tail -n 6)
+[ -n "$pk" ] && { ui "[pstore]"; echo "$pk" | while IFS= read -r l; do ui "${l#\[*\] }"; done; }
+cr=$(sed -n '/^== Crash sistem/,/^$/p' "$O" | grep -v '^==' | grep -v '^$' | head -n 12)
+[ -n "$cr" ] && { ui "[crash]"; echo "$cr" | while IFS= read -r l; do ui "$l"; done; }
+ue=$(tail -n 3 "$D/uiderrors.txt" 2>/dev/null)
+[ -n "$ue" ] && { ui "[uiderrors]"; echo "$ue" | while IFS= read -r l; do ui "$l"; done; }
+ui " "
+ui "Ringkasan lengkap: Download/$N/ringkasan.txt"
+ui "Arsip log: Download/$N.tar.gz"
+ui "Selesai. Tidak ada yang diubah di ROM."
+exit 0
