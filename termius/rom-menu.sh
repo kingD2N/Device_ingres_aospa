@@ -260,6 +260,7 @@ ofox() {
     bash -n "$f.new" || die "Script OrangeFox yang diunduh rusak, coba lagi"
     mv -f "$f.new" "$f"
     for a in "$@"; do q="$q '${a//\'/}'"; done
+    git config --global --get color.ui >/dev/null 2>&1 || git config --global color.ui auto
     if [ -n "${TMUX:-}" ] || [ -n "${STY:-}" ]; then exec bash "$f" "$@"; fi
     if sesi_ada ofox; then
         info "Build OrangeFox sudah berjalan, membuka layarnya: $(sesi_cara_buka ofox)"
@@ -457,6 +458,12 @@ else
 fi
 
 # ---------------------------------------------- cek akun server sebelum sync/build
+# repo init di folder home baru bertanya "Enable color display in this user account (y/N)?".
+# Di sesi latar pertanyaan itu menunggu jawaban selamanya (sync tidak pernah mulai), jadi
+# warna diatur sekali di sini.
+if [ "${MENU_DRY:-0}" != 1 ]; then
+    git config --global --get color.ui >/dev/null 2>&1 || git config --global color.ui auto
+fi
 # Token GitHub: tanpa token, GitHub bisa menolak sync dari server (error 403).
 if [ -z "$action" ] || [ "$action" = sync ]; then
     if ! grep -q '@github\.com' "$HOME/.git-credentials" 2>/dev/null; then

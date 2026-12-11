@@ -163,6 +163,7 @@ do_sync() {
     ensure_repo
     git config --global user.name >/dev/null 2>&1 || git config --global user.name kingD2N
     git config --global user.email >/dev/null 2>&1 || git config --global user.email "114895723+kingD2N@users.noreply.github.com"
+    git config --global color.ui >/dev/null 2>&1 || git config --global color.ui auto   # repo init tidak bertanya warna
     mkdir -p "$SRC" && cd "$SRC" || die "Tidak bisa masuk $SRC"
     if [ ! -d .repo ]; then
         info "repo init $MANIFEST_BRANCH (manifest minimal TWRP)"
