@@ -75,6 +75,59 @@ c_ok=$'\e[1;32m'; c_in=$'\e[1;34m'; c_wr=$'\e[1;33m'; c_er=$'\e[1;31m'; c_0=$'\e
 die() { echo "${c_er}[GAGAL]${c_0} $*" >&2; exit 1; }
 info() { echo "${c_in}[..]${c_0} $*"; }
 
+# ---------------------------------------------------------------- sesi latar
+# Sesi build dibuat langsung dengan tmux (kalau terpasang) atau screen. byobu di server bisa
+# memakai backend screen; perintah gaya tmux ("byobu new-session -d -s ...") di screen tidak
+# membuat sesi apa pun, jadi build tidak pernah jalan walau menu bilang "berjalan".
+sesi_siapkan() {
+    [ -n "${SESI_BE:-}" ] && return 0
+    if command -v tmux >/dev/null 2>&1; then SESI_BE=tmux; return 0; fi
+    command -v screen >/dev/null 2>&1 || { echo "[GAGAL] tmux maupun screen tidak ada di server" >&2; exit 1; }
+    SESI_BE=screen
+    local d="/run/screen/S-$(id -un)"
+    [ -d /run/screen ] || d="/var/run/screen/S-$(id -un)"
+    # folder soket bawaan tidak bisa ditulis (milik akun/admin lain) -> pakai ~/.screen
+    if [ -d "$HOME/.screen" ] || { [ -e "$d" ] && [ ! -w "$d" ]; }; then
+        export SCREENDIR="$HOME/.screen"
+        mkdir -p "$SCREENDIR" && chmod 700 "$SCREENDIR"
+    fi
+}
+sesi_ada() {    # sesi_ada <nama>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux has-session -t "=$1" 2>/dev/null
+    else screen -ls 2>/dev/null | grep -qE "^[[:space:]]*[0-9]+\.$1[[:space:]]"; fi
+}
+sesi_mulai() {  # sesi_mulai <nama> <perintah shell>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux new-session -d -s "$1" "bash -c $(printf '%q' "$2")"
+    else screen -dmS "$1" bash -c "$2"; fi
+    sleep 1
+    sesi_ada "$1"
+}
+sesi_tutup() {  # sesi_tutup <nama>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux kill-session -t "=$1" 2>/dev/null
+    else screen -S "$1" -X quit 2>/dev/null; fi
+}
+sesi_daftar() { # nama semua sesi, satu per baris
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux list-sessions -F '#{session_name}' 2>/dev/null
+    else screen -ls 2>/dev/null | sed -n 's/^[[:space:]]*[0-9]*\.\([^[:space:]]*\)[[:space:]].*/\1/p'; fi
+}
+sesi_cara_buka() {  # teks perintah untuk membuka layar sesi
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then echo "tmux attach -t $1   (keluar lagi: Ctrl+B lalu D)"
+    else echo "${SCREENDIR:+SCREENDIR=$SCREENDIR }screen -r $1   (keluar lagi: Ctrl+A lalu D)"; fi
+}
+sesi_buka() {   # buka layar sesi (menggantikan proses ini)
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then
+        if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$1"; exit 0; fi
+        exec tmux attach -t "=$1"
+    fi
+    exec screen -x "$1"
+}
+
 # Nomor versi Android dari nama branch, untuk dibandingkan: 17, 16.2, lineage-24.0,
 # seventeen, cnb (kode huruf: u=14 v=15 b=16 c=17 d=18 ...). Gagal kalau tidak dikenali.
 verkey() {
@@ -199,8 +252,8 @@ KERNEL_URL="$RAW/Device_ingres_aospa/main/termius/kernel-menu.sh"
 TWRP_URL="$RAW/Device_ingres_aospa/main/termius/twrp-menu.sh"
 OFOX_URL="$RAW/device_xiaomi_ingres_recovery/OFOX/server/build_ofox_ingres.sh"
 # OrangeFox: script kingD2N/device_xiaomi_ingres_recovery (branch OFOX) punya menu sendiri ->
-# dijalankan di sesi byobu 'ofox' lalu langsung dibuka, supaya menunya bisa dipilih dan
-# build tetap jalan kalau Termius ditutup (keluar dari layar build: F6).
+# dijalankan di sesi 'ofox' (tmux/screen) lalu langsung dibuka, supaya menunya bisa dipilih dan
+# build tetap jalan kalau Termius ditutup.
 ofox() {
     local f="$HOME/build_ofox_ingres.sh" a q=""
     curl -fsSL -o "$f.new" "$OFOX_URL?$(date +%s)" || die "Gagal unduh script OrangeFox, coba lagi sebentar"
@@ -208,16 +261,16 @@ ofox() {
     mv -f "$f.new" "$f"
     for a in "$@"; do q="$q '${a//\'/}'"; done
     if [ -n "${TMUX:-}" ] || [ -n "${STY:-}" ]; then exec bash "$f" "$@"; fi
-    command -v byobu >/dev/null || die "byobu tidak ada di server"
-    if { tmux has-session -t "=ofox" || byobu has-session -t "=ofox"; } >/dev/null 2>&1; then
-        info "Build OrangeFox sudah berjalan, membuka layarnya (keluar lagi: F6)"
-        exec byobu attach -t ofox
+    if sesi_ada ofox; then
+        info "Build OrangeFox sudah berjalan, membuka layarnya: $(sesi_cara_buka ofox)"
+        sesi_buka ofox
     fi
     [ "${MENU_DRY:-0}" = 1 ] && { echo "DRY: bash $f$q"; exit 0; }
-    byobu new-session -d -s ofox "RESYNC='${RESYNC:-0}' bash '$f'$q 2>&1 | tee '$HOME/build-ofox.log'; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read" \
-        || die "Gagal membuat sesi byobu 'ofox'"
-    info "OrangeFox jalan di sesi byobu 'ofox'. Pilih menu, lalu tekan F6 untuk keluar (build tetap jalan)."
-    exec byobu attach -t ofox
+    sesi_mulai ofox "cd ~; RESYNC='${RESYNC:-0}' bash '$f'$q 2>&1 | tee '$HOME/build-ofox.log'; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read" \
+        || die "Gagal membuat sesi 'ofox' ($SESI_BE)"
+    info "OrangeFox jalan di sesi 'ofox'. Pilih menu; untuk keluar tanpa menghentikan build: $(sesi_cara_buka ofox | sed 's/.*(keluar lagi: //; s/)$//')"
+    sleep 2
+    sesi_buka ofox
 }
 # Jalankan skrip dari GitHub. Kalau unduhan gagal (jaringan/raw GitHub), berhenti dengan
 # pesan jelas; "exec bash <(curl ...)" biasa diam-diam tidak menjalankan apa pun.
@@ -455,6 +508,35 @@ mv -f "$script.new" "$script"
 
 echo "${c_ok}[OK]${c_0} bash $script ${action:-(sync + build)} ${args[*]:-} ${opts[*]:-}"
 [ "${MENU_DRY:-0}" = 1 ] && { echo "DRY: $path ${action:-} ${args[*]:-}"; exit 0; }
+
+# Sesi build dibuat di sini (tmux/screen, lihat sesi_siapkan). Skrip build-<rom>.sh yang jalan
+# di dalam sesi langsung build tanpa membuat sesi sendiri ("byobu new-session" gaya tmux di
+# skrip itu tidak jalan kalau byobu server memakai backend screen).
+sess=$(sed -n 's/^SESSION="\([^"]*\)".*/\1/p' "$script" | head -n 1)
+sess="${sess:-$key}"
+if [ "${action:-}" = status ]; then
+    bash "$script" status "${args[@]}" | grep -v 'sesi byobu'
+    if sesi_ada "$sess"; then echo "Sesi '$sess' masih berjalan. Lihat layar: $(sesi_cara_buka "$sess")"
+    else echo "Tidak ada sesi '$sess' (build tidak sedang jalan)."; fi
+    exit 0
+fi
+case "${action:-}" in
+    ""|build|sync|upload)
+        if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ]; then
+            sesi_ada "$sess" && die "Sesi '$sess' sudah ada (satu build per akun). Lihat layar: $(sesi_cara_buka "$sess")"
+            cmd="cd ~;"
+            [ ${#opts[@]} -gt 0 ] && cmd="$cmd env$(printf ' %q' "${opts[@]}")"
+            cmd="$cmd bash $(printf '%q' "$script")"
+            [ -n "${action:-}" ] && cmd="$cmd $(printf '%q' "$action")"
+            [ ${#args[@]} -gt 0 ] && cmd="$cmd$(printf ' %q' "${args[@]}")"
+            cmd="$cmd; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
+            sesi_mulai "$sess" "$cmd" || die "Gagal membuat sesi '$sess' ($SESI_BE). Kirim pesan di atas untuk diperiksa."
+            echo "${c_ok}[OK]${c_0} Build berjalan di sesi '$sess' ($SESI_BE, aman kalau Termius ditutup)."
+            echo "   Lihat layar build : $(sesi_cara_buka "$sess")"
+            echo "   Cek progres saja  : menu ROM ini → 3) lihat progres"
+            exit 0
+        fi ;;
+esac
 if [ ${#opts[@]} -gt 0 ]; then
     exec env "${opts[@]}" bash "$script" ${action:+"$action"} "${args[@]}"
 else

@@ -46,9 +46,71 @@ dur() {   # detik -> "1j 12m" / "5m" / "30dtk"
     else printf '%ddtk' "$s"; fi
 }
 
-sessions() {  # "nama dibuat_epoch" per baris
-    { tmux list-sessions -F '#{session_name} #{session_created}' 2>/dev/null \
-        || byobu list-sessions -F '#{session_name} #{session_created}' 2>/dev/null; } || true
+# ---------------------------------------------------------------- sesi latar
+# Sesi build dibuat langsung dengan tmux (kalau terpasang) atau screen. byobu di server bisa
+# memakai backend screen; perintah gaya tmux ("byobu new-session -d -s ...") di screen tidak
+# membuat sesi apa pun, jadi build tidak pernah jalan walau menu bilang "berjalan".
+sesi_siapkan() {
+    [ -n "${SESI_BE:-}" ] && return 0
+    if command -v tmux >/dev/null 2>&1; then SESI_BE=tmux; return 0; fi
+    command -v screen >/dev/null 2>&1 || { echo "[GAGAL] tmux maupun screen tidak ada di server" >&2; exit 1; }
+    SESI_BE=screen
+    local d="/run/screen/S-$(id -un)"
+    [ -d /run/screen ] || d="/var/run/screen/S-$(id -un)"
+    # folder soket bawaan tidak bisa ditulis (milik akun/admin lain) -> pakai ~/.screen
+    if [ -d "$HOME/.screen" ] || { [ -e "$d" ] && [ ! -w "$d" ]; }; then
+        export SCREENDIR="$HOME/.screen"
+        mkdir -p "$SCREENDIR" && chmod 700 "$SCREENDIR"
+    fi
+}
+sesi_ada() {    # sesi_ada <nama>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux has-session -t "=$1" 2>/dev/null
+    else screen -ls 2>/dev/null | grep -qE "^[[:space:]]*[0-9]+\.$1[[:space:]]"; fi
+}
+sesi_mulai() {  # sesi_mulai <nama> <perintah shell>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux new-session -d -s "$1" "bash -c $(printf '%q' "$2")"
+    else screen -dmS "$1" bash -c "$2"; fi
+    sleep 1
+    sesi_ada "$1"
+}
+sesi_tutup() {  # sesi_tutup <nama>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux kill-session -t "=$1" 2>/dev/null
+    else screen -S "$1" -X quit 2>/dev/null; fi
+}
+sesi_daftar() { # nama semua sesi, satu per baris
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux list-sessions -F '#{session_name}' 2>/dev/null
+    else screen -ls 2>/dev/null | sed -n 's/^[[:space:]]*[0-9]*\.\([^[:space:]]*\)[[:space:]].*/\1/p'; fi
+}
+sesi_cara_buka() {  # teks perintah untuk membuka layar sesi
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then echo "tmux attach -t $1   (keluar lagi: Ctrl+B lalu D)"
+    else echo "${SCREENDIR:+SCREENDIR=$SCREENDIR }screen -r $1   (keluar lagi: Ctrl+A lalu D)"; fi
+}
+sesi_buka() {   # buka layar sesi (menggantikan proses ini)
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then
+        if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$1"; exit 0; fi
+        exec tmux attach -t "=$1"
+    fi
+    exec screen -x "$1"
+}
+
+sessions() {  # "nama dibuat_epoch" per baris (tmux, atau screen: waktu mulai dari proses sesi)
+    local pid name t
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then
+        tmux list-sessions -F '#{session_name} #{session_created}' 2>/dev/null || true
+        return 0
+    fi
+    screen -ls 2>/dev/null | sed -n 's/^[[:space:]]*\([0-9]*\)\.\([^[:space:]]*\)[[:space:]].*/\1 \2/p' |
+        while read -r pid name; do
+            t=$(date -d "$(ps -o lstart= -p "$pid" 2>/dev/null)" +%s 2>/dev/null) || t=$(date +%s)
+            echo "$name $t"
+        done
 }
 
 procs_has() { pgrep -u "$(id -u)" -f "$1" >/dev/null 2>&1; }
@@ -133,7 +195,7 @@ report() {
         "$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)" \
         "$(free -g 2>/dev/null | awk '/^Mem:/ {print $7 " GB"}')" \
         "$(df -h "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
-    echo "${c_dm}Buka layar build: byobu attach -t <sesi>  (keluar: F6)${c_0}"
+    echo "${c_dm}Buka layar build: $(sesi_cara_buka '<sesi>')${c_0}"
 }
 
 detail() {
@@ -144,7 +206,7 @@ detail() {
         echo "${c_in}== $name — 15 baris log terakhir ($HOME/$lg) ==${c_0}"
         [ -f "$HOME/$lg" ] || { echo "Log belum ada."; return; }
         tail -c 30000 "$HOME/$lg" | tr '\r' '\n' | sed "$STRIP" | grep -a -v '^[[:space:]]*$' | tail -n 15 | cut -c1-110
-        echo "${c_dm}Buka layar build: byobu attach -t $key  (keluar: F6)${c_0}"
+        echo "${c_dm}Buka layar build: $(sesi_cara_buka "$key")${c_0}"
         return
     done
     echo "ROM '$k' tidak dikenal. Pilihan: $(for r in "${ROMS[@]}"; do printf '%s ' "${r%%|*}"; done)"

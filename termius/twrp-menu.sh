@@ -48,7 +48,59 @@ err()  { echo "${c_er}[GAGAL]${c_0} $*" >&2; }
 die()  { err "$*"; exit 1; }
 STRIP='s/\x1b\[[0-9;?]*[a-zA-Z]//g'
 
-has_session() { { tmux has-session -t "=$1" || byobu has-session -t "=$1"; } >/dev/null 2>&1; }
+# ---------------------------------------------------------------- sesi latar
+# Sesi build dibuat langsung dengan tmux (kalau terpasang) atau screen. byobu di server bisa
+# memakai backend screen; perintah gaya tmux ("byobu new-session -d -s ...") di screen tidak
+# membuat sesi apa pun, jadi build tidak pernah jalan walau menu bilang "berjalan".
+sesi_siapkan() {
+    [ -n "${SESI_BE:-}" ] && return 0
+    if command -v tmux >/dev/null 2>&1; then SESI_BE=tmux; return 0; fi
+    command -v screen >/dev/null 2>&1 || { echo "[GAGAL] tmux maupun screen tidak ada di server" >&2; exit 1; }
+    SESI_BE=screen
+    local d="/run/screen/S-$(id -un)"
+    [ -d /run/screen ] || d="/var/run/screen/S-$(id -un)"
+    # folder soket bawaan tidak bisa ditulis (milik akun/admin lain) -> pakai ~/.screen
+    if [ -d "$HOME/.screen" ] || { [ -e "$d" ] && [ ! -w "$d" ]; }; then
+        export SCREENDIR="$HOME/.screen"
+        mkdir -p "$SCREENDIR" && chmod 700 "$SCREENDIR"
+    fi
+}
+sesi_ada() {    # sesi_ada <nama>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux has-session -t "=$1" 2>/dev/null
+    else screen -ls 2>/dev/null | grep -qE "^[[:space:]]*[0-9]+\.$1[[:space:]]"; fi
+}
+sesi_mulai() {  # sesi_mulai <nama> <perintah shell>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux new-session -d -s "$1" "bash -c $(printf '%q' "$2")"
+    else screen -dmS "$1" bash -c "$2"; fi
+    sleep 1
+    sesi_ada "$1"
+}
+sesi_tutup() {  # sesi_tutup <nama>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux kill-session -t "=$1" 2>/dev/null
+    else screen -S "$1" -X quit 2>/dev/null; fi
+}
+sesi_daftar() { # nama semua sesi, satu per baris
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux list-sessions -F '#{session_name}' 2>/dev/null
+    else screen -ls 2>/dev/null | sed -n 's/^[[:space:]]*[0-9]*\.\([^[:space:]]*\)[[:space:]].*/\1/p'; fi
+}
+sesi_cara_buka() {  # teks perintah untuk membuka layar sesi
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then echo "tmux attach -t $1   (keluar lagi: Ctrl+B lalu D)"
+    else echo "${SCREENDIR:+SCREENDIR=$SCREENDIR }screen -r $1   (keluar lagi: Ctrl+A lalu D)"; fi
+}
+sesi_buka() {   # buka layar sesi (menggantikan proses ini)
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then
+        if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$1"; exit 0; fi
+        exec tmux attach -t "=$1"
+    fi
+    exec screen -x "$1"
+}
+has_session() { sesi_ada "$1"; }
 last_dir() { [ -f "$HASIL/.terakhir" ] && head -n 1 "$HASIL/.terakhir"; }
 
 # ------------------------------------------------------------------ GoFile
@@ -222,7 +274,7 @@ run_inside() {
 # ------------------------------------------------------------------ perintah
 start_build() {
     if has_session "$SESSION"; then
-        err "Build TWRP masih berjalan (sesi '$SESSION'). Lihat: byobu attach -t $SESSION"
+        err "Build TWRP masih berjalan (sesi '$SESSION'). Lihat: $(sesi_cara_buka "$SESSION")"
         exit 1
     fi
     command -v python3 >/dev/null || die "python3 tidak ada di server"
@@ -239,11 +291,10 @@ start_build() {
     if [ -n "${TMUX:-}" ] || [ -n "${STY:-}" ]; then
         eval "exec env $envs bash \"\$SELF\" _run"
     fi
-    command -v byobu >/dev/null || die "byobu tidak ada di server"
-    byobu new-session -d -s "$SESSION" "$envs bash '$SELF' _run; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read" \
-        || die "Gagal membuat sesi byobu '$SESSION'"
-    ok "Build TWRP berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
-    echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
+    sesi_mulai "$SESSION" "cd ~; $envs bash '$SELF' _run; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read" \
+        || die "Gagal membuat sesi '$SESSION' ($SESI_BE)"
+    ok "Build TWRP berjalan di sesi '$SESSION' ($SESI_BE, aman kalau Termius ditutup)."
+    echo "   Lihat layar build : $(sesi_cara_buka "$SESSION")"
     echo "   Cek progres saja  :"
     echo
     echo "bash <(curl -fsSL $RAW/twrp-menu.sh) status"
@@ -267,7 +318,7 @@ do_status() {
 
 do_stop() {
     has_session "$SESSION" || { info "Tidak ada build TWRP yang berjalan."; return 0; }
-    byobu kill-session -t "$SESSION" 2>/dev/null || tmux kill-session -t "$SESSION"
+    sesi_tutup "$SESSION"
     ok "Build TWRP dihentikan."
 }
 

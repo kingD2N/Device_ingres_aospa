@@ -53,7 +53,59 @@ err()  { echo "${c_er}[GAGAL]${c_0} $*" >&2; }
 die()  { err "$*"; exit 1; }
 STRIP='s/\x1b\[[0-9;?]*[a-zA-Z]//g'
 
-has_session() { { tmux has-session -t "=$1" || byobu has-session -t "=$1"; } >/dev/null 2>&1; }
+# ---------------------------------------------------------------- sesi latar
+# Sesi build dibuat langsung dengan tmux (kalau terpasang) atau screen. byobu di server bisa
+# memakai backend screen; perintah gaya tmux ("byobu new-session -d -s ...") di screen tidak
+# membuat sesi apa pun, jadi build tidak pernah jalan walau menu bilang "berjalan".
+sesi_siapkan() {
+    [ -n "${SESI_BE:-}" ] && return 0
+    if command -v tmux >/dev/null 2>&1; then SESI_BE=tmux; return 0; fi
+    command -v screen >/dev/null 2>&1 || { echo "[GAGAL] tmux maupun screen tidak ada di server" >&2; exit 1; }
+    SESI_BE=screen
+    local d="/run/screen/S-$(id -un)"
+    [ -d /run/screen ] || d="/var/run/screen/S-$(id -un)"
+    # folder soket bawaan tidak bisa ditulis (milik akun/admin lain) -> pakai ~/.screen
+    if [ -d "$HOME/.screen" ] || { [ -e "$d" ] && [ ! -w "$d" ]; }; then
+        export SCREENDIR="$HOME/.screen"
+        mkdir -p "$SCREENDIR" && chmod 700 "$SCREENDIR"
+    fi
+}
+sesi_ada() {    # sesi_ada <nama>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux has-session -t "=$1" 2>/dev/null
+    else screen -ls 2>/dev/null | grep -qE "^[[:space:]]*[0-9]+\.$1[[:space:]]"; fi
+}
+sesi_mulai() {  # sesi_mulai <nama> <perintah shell>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux new-session -d -s "$1" "bash -c $(printf '%q' "$2")"
+    else screen -dmS "$1" bash -c "$2"; fi
+    sleep 1
+    sesi_ada "$1"
+}
+sesi_tutup() {  # sesi_tutup <nama>
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux kill-session -t "=$1" 2>/dev/null
+    else screen -S "$1" -X quit 2>/dev/null; fi
+}
+sesi_daftar() { # nama semua sesi, satu per baris
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then tmux list-sessions -F '#{session_name}' 2>/dev/null
+    else screen -ls 2>/dev/null | sed -n 's/^[[:space:]]*[0-9]*\.\([^[:space:]]*\)[[:space:]].*/\1/p'; fi
+}
+sesi_cara_buka() {  # teks perintah untuk membuka layar sesi
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then echo "tmux attach -t $1   (keluar lagi: Ctrl+B lalu D)"
+    else echo "${SCREENDIR:+SCREENDIR=$SCREENDIR }screen -r $1   (keluar lagi: Ctrl+A lalu D)"; fi
+}
+sesi_buka() {   # buka layar sesi (menggantikan proses ini)
+    sesi_siapkan
+    if [ "$SESI_BE" = tmux ]; then
+        if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$1"; exit 0; fi
+        exec tmux attach -t "=$1"
+    fi
+    exec screen -x "$1"
+}
+has_session() { sesi_ada "$1"; }
 
 # Build benar-benar jalan = proses "kernel-menu.sh _run" masih hidup. Sesi byobu 'kernel'
 # yang build-nya sudah selesai (menunggu "Tekan Enter untuk menutup") bukan build aktif.
@@ -63,7 +115,7 @@ build_active() { pgrep -u "$(id -u)" -f 'kernel-menu\.sh _run' >/dev/null 2>&1; 
 tutup_sesi_lama() {
     if has_session "$SESSION" && ! build_active; then
         info "Sesi '$SESSION' dari build sebelumnya sudah selesai - ditutup otomatis."
-        byobu kill-session -t "$SESSION" >/dev/null 2>&1 || tmux kill-session -t "$SESSION" >/dev/null 2>&1
+        sesi_tutup "$SESSION"
     fi
     return 0
 }
@@ -74,13 +126,13 @@ sesi_masih_jalan() {
     warn "Build kernel lain masih berjalan di sesi '$SESSION':"
     sed "$STRIP" "$LOG" 2>/dev/null | grep -a '▶ \[' | tail -n 1 | sed 's/^/     langkah: /'
     if [ -t 0 ] && [ -t 1 ]; then
-        echo "  1) Lihat layar build itu (keluar: F6)"
+        echo "  1) Lihat layar build itu"
         echo "  2) Hentikan build itu, lalu lanjut build baru"
         echo "  0) Batal"
         read -rp "Nomor [0]: " ans
         case "${ans:-0}" in
             1) attach_build; exit 0 ;;
-            2) byobu kill-session -t "$SESSION" >/dev/null 2>&1 || tmux kill-session -t "$SESSION" >/dev/null 2>&1
+            2) sesi_tutup "$SESSION"
                pkill -u "$(id -u)" -f 'kernel-menu\.sh _run' >/dev/null 2>&1
                sleep 1; ok "Build lama dihentikan."; return 0 ;;
         esac
@@ -215,35 +267,34 @@ start_build() {   # pilihan sudah ada di $CONF
     if [ -n "${TMUX:-}" ] || [ -n "${STY:-}" ]; then
         exec env GOFILE="${GOFILE:-1}" GOFILE_TOKEN="${GOFILE_TOKEN:-}" KERNEL_JOBS="${KERNEL_JOBS:-}" bash "$SELF" _run
     fi
-    command -v byobu >/dev/null || die "byobu tidak ada di server"
-    byobu new-session -d -s "$SESSION" "$envs bash '$SELF' _run; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read" \
-        || die "Gagal membuat sesi byobu '$SESSION'"
-    ok "Build kernel berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
-    echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
+    sesi_mulai "$SESSION" "cd ~; $envs bash '$SELF' _run; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read" \
+        || die "Gagal membuat sesi '$SESSION' ($SESI_BE)"
+    ok "Build kernel berjalan di sesi '$SESSION' ($SESI_BE, aman kalau Termius ditutup)."
+    echo "   Lihat layar build : $(sesi_cara_buka "$SESSION")"
     echo "   Cek progres saja  :"
     echo
     echo "bash <(curl -fsSL $RAW/kernel-menu.sh) status"
     echo
     # langsung tampilkan layar build supaya progres terlihat (NO_ATTACH=1 untuk tidak membuka)
     if [ "${NO_ATTACH:-0}" != 1 ] && [ -t 0 ] && [ -t 1 ]; then
-        info "Membuka layar build... tekan F6 untuk keluar (build tetap jalan)."
+        info "Membuka layar build... keluar tanpa menghentikan build: $(sesi_cara_buka "$SESSION" | sed 's/.*(keluar lagi: //; s/)$//')"
         sleep 2
-        exec byobu attach -t "$SESSION"
+        sesi_buka "$SESSION"
     fi
 }
 
-attach_build() {   # buka layar build yang sedang berjalan (keluar: F6, build tetap jalan)
+attach_build() {   # buka layar build yang sedang berjalan (build tetap jalan saat ditutup)
     has_session "$SESSION" || { info "Tidak ada build kernel yang berjalan. Hasil terakhir: perintah status."; return 0; }
-    if [ -n "${TMUX:-}" ]; then
+    if [ -n "${TMUX:-}" ] && [ "$SESI_BE" = tmux ]; then
         tmux switch-client -t "=$SESSION" 2>/dev/null && return 0
     fi
     if [ -n "${TMUX:-}" ] || [ -n "${STY:-}" ]; then
-        warn "Kamu sedang di dalam byobu lain. Lihat log berjalan dengan: tail -f ~/build-kernel.log (keluar: Ctrl+C)"
+        warn "Kamu sedang di dalam sesi lain. Lihat log berjalan dengan: tail -f ~/build-kernel.log (keluar: Ctrl+C)"
         return 0
     fi
-    info "Membuka layar build... tekan F6 untuk keluar (build tetap jalan)."
+    info "Membuka layar build... keluar tanpa menghentikan build: $(sesi_cara_buka "$SESSION" | sed 's/.*(keluar lagi: //; s/)$//')"
     sleep 1
-    exec byobu attach -t "$SESSION"
+    sesi_buka "$SESSION"
 }
 
 run_inside() {    # di dalam sesi byobu
@@ -310,7 +361,7 @@ do_stop() {
     local ans
     read -rp "Hentikan build kernel yang sedang berjalan? (y/N): " ans
     [[ "$ans" =~ ^[yY]$ ]] || { info "Batal."; return 0; }
-    byobu kill-session -t "$SESSION" >/dev/null 2>&1 || tmux kill-session -t "$SESSION" >/dev/null 2>&1
+    sesi_tutup "$SESSION"
     ok "Build kernel dihentikan."
 }
 
@@ -379,7 +430,7 @@ main_menu() {
     echo "  5) Hentikan build yang sedang berjalan"
     echo "  6) Hapus folder kerja kernel (hemat disk)"
     echo "  7) Build kernel LineageOS 24 A17 LTS (langsung, tinggal pilih KernelSU & fitur)"
-    echo "  8) Buka layar build yang sedang berjalan (keluar: F6)"
+    echo "  8) Buka layar build yang sedang berjalan"
     echo "  9) Build kernel Linux 6.6 + root (untuk ROM 6.6 / EvoX 6.6, fitur seperti MIX)"
     echo "  0) Keluar"
     read -rp "Nomor [1]: " n
