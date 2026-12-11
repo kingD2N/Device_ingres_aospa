@@ -546,7 +546,9 @@ case " $preset " in
     *" KERNEL66=1 "*)
         info "Kernel: Linux 6.6 kingD2N. Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
         info "        kembali ke 5.10: EvoX → sync + build → kernel 1)."
-        info "        Commit source 6.6 & fstab dicek otomatis setelah sync dan sebelum build." ;;
+        info "        Commit source 6.6 & fstab dicek otomatis setelah sync dan sebelum build."
+        info "Driver GPU: bawaan vendor V@0800.70 (V@0800.77 dicabut 11/12: tidak stabil di ROM;"
+        info "        uji lagi: isi GPU_DRIVER=1 di Pengaturan tambahan)." ;;
 esac
 
 # Pilih varian & GApps (hanya untuk perintah yang membuild, dan hanya lewat menu)
