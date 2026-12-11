@@ -514,16 +514,41 @@ echo "${c_ok}[OK]${c_0} bash $script ${action:-(sync + build)} ${args[*]:-} ${op
 # skrip itu tidak jalan kalau byobu server memakai backend screen).
 sess=$(sed -n 's/^SESSION="\([^"]*\)".*/\1/p' "$script" | head -n 1)
 sess="${sess:-$key}"
+# Build benar-benar jalan = proses "bash .../build-<rom>.sh [aksi]" masih hidup. Sesi yang
+# isinya tinggal "Selesai. Tekan Enter untuk menutup." bukan build aktif.
+build_hidup() { pgrep -u "$(id -u)" -f "^bash [^ ]*$(basename "$script" | sed 's/\./\\./g')( |\$)" >/dev/null 2>&1; }
 if [ "${action:-}" = status ]; then
     bash "$script" status "${args[@]}" | grep -v 'sesi byobu'
-    if sesi_ada "$sess"; then echo "Sesi '$sess' masih berjalan. Lihat layar: $(sesi_cara_buka "$sess")"
+    if sesi_ada "$sess" && build_hidup; then echo "Sesi '$sess' masih berjalan. Lihat layar: $(sesi_cara_buka "$sess")"
+    elif sesi_ada "$sess"; then echo "Sesi '$sess' ada, tapi build-nya sudah selesai/berhenti. Lihat layar: $(sesi_cara_buka "$sess")"
     else echo "Tidak ada sesi '$sess' (build tidak sedang jalan)."; fi
     exit 0
 fi
 case "${action:-}" in
     ""|build|sync|upload)
         if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ]; then
-            sesi_ada "$sess" && die "Sesi '$sess' sudah ada (satu build per akun). Lihat layar: $(sesi_cara_buka "$sess")"
+            if sesi_ada "$sess" && ! build_hidup; then
+                info "Sesi '$sess' dari build sebelumnya sudah selesai - ditutup otomatis."
+                sesi_tutup "$sess"; sleep 1
+            fi
+            if sesi_ada "$sess"; then
+                echo "${c_wr}[!!]${c_0} Build $name masih berjalan di sesi '$sess' (satu build per akun)."
+                if [ "${interactive:-0}" = 1 ]; then
+                    echo "  1) Lihat layar build itu"
+                    echo "  2) Hentikan build itu, lalu mulai yang baru"
+                    echo "  0) Batal"
+                    read -rp "Nomor [1]: " a
+                    case "${a:-1}" in
+                        1) sesi_buka "$sess" ;;
+                        2) sesi_tutup "$sess"; sleep 2
+                           sesi_ada "$sess" && die "Sesi '$sess' tidak bisa ditutup"
+                           info "Build lama dihentikan." ;;
+                        *) exit 0 ;;
+                    esac
+                else
+                    die "Lihat layar: $(sesi_cara_buka "$sess")"
+                fi
+            fi
             cmd="cd ~;"
             [ ${#opts[@]} -gt 0 ] && cmd="$cmd env$(printf ' %q' "${opts[@]}")"
             cmd="$cmd bash $(printf '%q' "$script")"
