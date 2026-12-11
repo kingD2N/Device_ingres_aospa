@@ -18,6 +18,8 @@
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-66       # langsung build kernel Linux 6.6 + root (ROM 6.6)
 #   bash <(curl -fsSL .../rom-menu.sh) cek-kernel      # cek versi kernel hasil build ROM (cek-kernel.sh)
 #   bash <(curl -fsSL .../rom-menu.sh) catatan         # catatan perbaikan semua ROM (GitHub vs source server)
+#   bash <(curl -fsSL .../rom-menu.sh) layar           # lihat layar build yang sedang jalan (tmux attach)
+#   bash <(curl -fsSL .../rom-menu.sh) layar rros      # langsung layar build sesi 'rros'
 #   CATATAN=0 bash <(curl -fsSL .../rom-menu.sh) rros  # tanpa catatan perbaikan (lebih cepat)
 #
 # Catatan perbaikan:
@@ -75,6 +77,7 @@ ACTIONS=(
     "upload|upload ulang hasil ke GoFile"
     "clean|hapus hasil build lama (out/)"
     "bersih|hapus source ROM LAIN (ROM pilihan tetap aman, ada konfirmasi YA)"
+    "layar|lihat layar build langsung (keluar tanpa menghentikan: Ctrl+B lalu D)"
 )
 
 c_ok=$'\e[1;32m'; c_in=$'\e[1;34m'; c_wr=$'\e[1;33m'; c_er=$'\e[1;31m'; c_0=$'\e[0m'
@@ -358,6 +361,7 @@ pick_rom() {
     done
     echo "${c_in}== Server ==${c_0}" >&2
     echo "   0) Lihat semua build yang sedang berjalan" >&2
+    echo "   l) Lihat layar build langsung (keluar tanpa menghentikan: Ctrl+B lalu D)" >&2
     echo "   k) Kunci tanda tangan: cek / backup / pulihkan" >&2
     echo "   d) Ruang disk & folder ROM di server" >&2
     echo "   v) Cek versi kernel hasil build ROM" >&2
@@ -372,6 +376,7 @@ pick_rom() {
     read -rp "Nomor ROM / huruf: " n
     case "$n" in
         0) echo status; return 0 ;;
+        l|L) echo layar; return 0 ;;
         kl|KL|lts) echo kernel-lts; return 0 ;;
         k6|K6) echo kernel-66; return 0 ;;
         kr|KR|kernel) echo kernel; return 0 ;;
@@ -440,6 +445,35 @@ rrun() {
     s=$(curl -fsSL "$u?$(date +%s)") && [ -n "$s" ] || die "Gagal unduh ${u##*/}, coba lagi sebentar"
     exec bash <(printf '%s\n' "$s") "$@"
 }
+# Lihat layar build yang sedang jalan (tmux attach / screen -x). Build tetap jalan saat keluar.
+layar_build() {     # layar_build [nama sesi]
+    local s n i=1 kini="" daftar=() x
+    sesi_siapkan
+    if [ -n "${1:-}" ]; then
+        sesi_ada "$1" || die "Tidak ada sesi '$1' (build tidak sedang jalan). Lihat semua build: menu 0"
+        s="$1"
+    else
+        # sesi tempat menu ini dibuka (mis. byobu) tidak ikut didaftar
+        [ "$SESI_BE" = tmux ] && [ -n "${TMUX:-}" ] && kini=$(tmux display-message -p '#S' 2>/dev/null)
+        while read -r x; do
+            [ -n "$x" ] && [ "$x" != "$kini" ] && daftar+=("$x")
+        done < <(sesi_daftar)
+        case ${#daftar[@]} in
+            0) info "Tidak ada build yang sedang berjalan."; exit 0 ;;
+            1) s="${daftar[0]}" ;;
+            *)
+                echo "${c_in}== Pilih layar build ==${c_0}"
+                for x in "${daftar[@]}"; do printf '  %d) %s\n' $i "$x"; i=$((i + 1)); done
+                read -rp "Nomor [1]: " n; n="${n:-1}"
+                [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#daftar[@]} ] || die "Pilihan tidak ada"
+                s="${daftar[$((n - 1))]}" ;;
+        esac
+    fi
+    info "Membuka layar build '$s'. Keluar tanpa menghentikan build: $(sesi_cara_buka "$s" | sed 's/.*(keluar lagi: //; s/)$//')"
+    [ "${MENU_DRY:-0}" = 1 ] && { echo "DRY: buka sesi $s"; exit 0; }
+    sleep 2
+    sesi_buka "$s"
+}
 tools() {
     curl -fsSL -o "$HOME/server-tools.sh" "$TOOLS_URL?$(date +%s)" || die "Gagal unduh alat server, coba lagi sebentar"
     exec bash "$HOME/server-tools.sh" "$@"
@@ -455,6 +489,7 @@ case "${1:-}" in
     twrp|tw) shift; rrun "$TWRP_URL" "$@" ;;
     ofox|of|orangefox) shift; ofox "$@" ;;
     catatan|perbaikan|changelog|p) catatan_semua; exit 0 ;;
+    layar|lihat|attach|l) shift; layar_build "${1:-}" ;;
 esac
 if [ $# -ge 1 ]; then
     rom=$(find_rom "$1") || die "ROM '$1' tidak dikenal. Pilihan: $(printf '%s ' "${ROMS[@]%%;*}")"
@@ -467,6 +502,7 @@ else
     [ "$rom" = status ] && rrun "$STATUS_URL"
     [ "$rom" = kcek ] && rrun "$KCEK_URL"
     [ "$rom" = catatan ] && { catatan_semua; exit 0; }
+    [ "$rom" = layar ] && layar_build
     [ "$rom" = kernel ] && rrun "$KERNEL_URL"
     [ "$rom" = kernel-lts ] && rrun "$KERNEL_URL" lts
     [ "$rom" = kernel-66 ] && rrun "$KERNEL_URL" k6
@@ -696,11 +732,12 @@ sess="${sess:-$key}"
 build_hidup() { pgrep -u "$(id -u)" -f "^bash [^ ]*$(basename "$script" | sed 's/\./\\./g')( |\$)" >/dev/null 2>&1; }
 if [ "${action:-}" = status ]; then
     bash "$script" status "${args[@]}" | grep -v 'sesi byobu'
-    if sesi_ada "$sess" && build_hidup; then echo "Sesi '$sess' masih berjalan. Lihat layar: $(sesi_cara_buka "$sess")"
+    if sesi_ada "$sess" && build_hidup; then echo "Sesi '$sess' masih berjalan. Lihat layar: menu l (atau $(sesi_cara_buka "$sess"))"
     elif sesi_ada "$sess"; then echo "Sesi '$sess' ada, tapi build-nya sudah selesai/berhenti. Lihat layar: $(sesi_cara_buka "$sess")"
     else echo "Tidak ada sesi '$sess' (build tidak sedang jalan)."; fi
     exit 0
 fi
+[ "${action:-}" = layar ] && layar_build "$sess"
 case "${action:-}" in
     ""|build|sync|upload)
         if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ]; then
@@ -734,8 +771,12 @@ case "${action:-}" in
             cmd="$cmd; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
             sesi_mulai "$sess" "$cmd" || die "Gagal membuat sesi '$sess' ($SESI_BE). Kirim pesan di atas untuk diperiksa."
             echo "${c_ok}[OK]${c_0} Build berjalan di sesi '$sess' ($SESI_BE, aman kalau Termius ditutup)."
-            echo "   Lihat layar build : $(sesi_cara_buka "$sess")"
+            echo "   Lihat layar build : menu l (atau $(sesi_cara_buka "$sess"))"
             echo "   Cek progres saja  : menu ROM ini → 3) lihat progres"
+            if [ "${interactive:-0}" = 1 ] && [ "${MENU_DRY:-0}" != 1 ]; then
+                read -rp "Buka layar build sekarang? [Y/n] " a
+                case "$a" in n|N) ;; *) layar_build "$sess" ;; esac
+            fi
             exit 0
         fi ;;
 esac
