@@ -42,10 +42,16 @@ fi
 
 echo "Buka https://www.googlesource.com/new-password lalu login dengan akun Google."
 echo "Dari baris android.googlesource.com, salin bagian setelah 'o,' (berawalan git-...=1//...)."
-echo "Boleh juga menempel satu baris utuh itu; skrip mengambil bagian cookie-nya sendiri."
+echo "Boleh juga menempel satu baris utuh itu, atau seluruh skrip dari halaman Google; skrip mengambil bagian cookie-nya sendiri."
 echo "Tempel di bawah (tidak tampil di layar), lalu Enter."
 printf 'Cookie: '
 IFS= read -rs COOKIE
+# Kalau yang ditempel skrip utuh dari halaman Google (beberapa baris), ambil baris yang berisi
+# git-...=... dan habiskan sisa tempelan supaya tidak ikut dijalankan terminal.
+while IFS= read -rs -t 1 more; do
+    case "$COOKIE" in *git-*=*) ;; *) COOKIE="$more" ;; esac
+done
+unset more
 echo
 COOKIE="${COOKIE//$'\r'/}"
 # baris utuh (dipisah koma atau tab): ambil kolom terakhir
