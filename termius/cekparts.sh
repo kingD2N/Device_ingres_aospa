@@ -134,7 +134,8 @@ main() {
     same "cas malam (Optimal 80%)" sys.ingres.parts.night_charging "$QB/night_charging"
     same "profil thermal" sys.ingres.parts.sconfig /sys/devices/virtual/thermal/thermal_message/sconfig
     # bump_sample_rate hanya bisa ditulis: driver sentuh (goodix/fts) tidak punya fungsi baca untuk
-    # laju lapor, jadi isinya selalu kosong. Buktinya dari log kernel driver + tidak ada avc.
+    # laju lapor, jadi isinya selalu kosong. Buktinya dari log kernel driver (ingres: FTS,
+    # "fts_set_report_rate report rate:1 successfully") + tidak ada avc.
     TB=$(gp sys.ingres.parts.touch_boost)
     TL=$(dmesg 2>/dev/null | grep -iE 'report rate switch|report_rate|report rate' | tail -1)
     TD=$( { dmesg 2>/dev/null; c logcat -d -b all; } | grep 'avc: *denied' | grep -c 'vendor_sysfs_touch')
@@ -142,7 +143,7 @@ main() {
     elif [ "$TD" != 0 ]; then no "sentuhan 480 Hz: init ditolak SELinux menulis bump_sample_rate ($TD kali)"
     else
         case "$TB:$TL" in
-            1:*480*|0:*240*) ok "sentuhan 480 Hz: properti $TB, driver: ${TL#*] }";;
+            1:*480*|0:*240*|1:*"rate:1 "*|0:*"rate:0 "*) ok "sentuhan 480 Hz: properti $TB, driver: ${TL#*] }";;
             *:) ok "sentuhan 480 Hz: properti $TB, tulis tidak ditolak (node memang tidak bisa dibaca, log driver tidak ada)";;
             *) warn "sentuhan 480 Hz: properti $TB, log driver terakhir: ${TL#*] }";;
         esac
