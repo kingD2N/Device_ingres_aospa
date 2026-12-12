@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 kingD2N
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Sentuhan 480 Hz diatur Ingres Parts (Layar & sentuhan / Mode game). -->
+    <bool name="config_supportTouchPollingMode">false</bool>
+</resources>
