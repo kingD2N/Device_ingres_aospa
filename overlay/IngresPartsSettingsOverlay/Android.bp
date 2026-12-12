@@ -1,0 +1,11 @@
+//
+// SPDX-FileCopyrightText: 2026 kingD2N
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Setelan AOSPA saat Ingres Parts terpasang: sakelar "polling sentuh" disembunyikan karena
+// sentuhan 480 Hz (semua aplikasi / hanya game) diatur Ingres Parts.
+runtime_resource_overlay {
+    name: "IngresPartsSettingsOverlay",
+    device_specific: true,
+}

@@ -12,6 +12,12 @@ TARGET_DECRYPTED_DATA ?= true
 # Dolby UI: LunarisDolby (dari paket tambahan), bukan XiaomiDolby
 TARGET_USES_LUNARIS_DOLBY := true
 
+# Ingres Parts (baterai, thermal, mode game, layar & sentuhan, speaker), sama dengan ROM lain.
+# Diset sebelum sm8450-common dan paket tambahan. Profil thermal dan sentuhan 480 Hz diatur
+# Ingres Parts: sakelar polling sentuh AOSPA disembunyikan (IngresPartsSettingsOverlay), dan
+# XiaomiParts tidak menjalankan layanan thermal/polling sentuhnya bila Ingres Parts terpasang.
+INGRES_ADDONS_PARTS := true
+
 # Inherit from sm8450-common
 $(call inherit-product, device/xiaomi/sm8450-common/common.mk)
 
@@ -47,6 +53,10 @@ PRODUCT_SOONG_NAMESPACES += \
     $(LOCAL_PATH)
 
 # Overlays
+ifeq ($(INGRES_ADDONS_PARTS),true)
+PRODUCT_PACKAGES += \
+    IngresPartsSettingsOverlay
+endif
 PRODUCT_PACKAGES += \
     AOSPAIngresFrameworksOverlay \
     IngresApertureOverlay \
