@@ -119,7 +119,8 @@ main() {
              /sys/devices/virtual/touch/touch_dev/bump_sample_rate \
              /sys/devices/virtual/mi_display/disp_feature/disp-DSI-0/disp_param \
              /sys/class/drm/sde-crtc-0/measured_fps; do
-        if [ -e "$n" ]; then ok "$n = $(rd "$n") [$(lbl "$(readlink -f "$n")")]"; else no "$n tidak ada"; fi
+        v=$(rd "$n"); case "$n" in *bump_sample_rate|*disp_param) [ -z "$v" ] && v="<hanya tulis>";; esac
+        if [ -e "$n" ]; then ok "$n = $v [$(lbl "$(readlink -f "$n")")]"; else no "$n tidak ada"; fi
     done
 
     sec "8. Nilai properti sudah ditulis ke node?"
@@ -132,7 +133,20 @@ main() {
     same "putus input (batas cas/bypass)" sys.ingres.parts.input_suspend "$QB/input_suspend"
     same "cas malam (Optimal 80%)" sys.ingres.parts.night_charging "$QB/night_charging"
     same "profil thermal" sys.ingres.parts.sconfig /sys/devices/virtual/thermal/thermal_message/sconfig
-    same "sentuhan 480 Hz" sys.ingres.parts.touch_boost /sys/devices/virtual/touch/touch_dev/bump_sample_rate
+    # bump_sample_rate hanya bisa ditulis: driver sentuh (goodix/fts) tidak punya fungsi baca untuk
+    # laju lapor, jadi isinya selalu kosong. Buktinya dari log kernel driver + tidak ada avc.
+    TB=$(gp sys.ingres.parts.touch_boost)
+    TL=$(dmesg 2>/dev/null | grep -iE 'report rate switch|report_rate|report rate' | tail -1)
+    TD=$( { dmesg 2>/dev/null; c logcat -d -b all; } | grep 'avc: *denied' | grep -c 'vendor_sysfs_touch')
+    if [ -z "$TB" ]; then info "sentuhan 480 Hz: belum pernah diatur app"
+    elif [ "$TD" != 0 ]; then no "sentuhan 480 Hz: init ditolak SELinux menulis bump_sample_rate ($TD kali)"
+    else
+        case "$TB:$TL" in
+            1:*480*|0:*240*) ok "sentuhan 480 Hz: properti $TB, driver: ${TL#*] }";;
+            *:) ok "sentuhan 480 Hz: properti $TB, tulis tidak ditolak (node memang tidak bisa dibaca, log driver tidak ada)";;
+            *) warn "sentuhan 480 Hz: properti $TB, log driver terakhir: ${TL#*] }";;
+        esac
+    fi
     F=$(gp sys.ingres.parts.fcc)
     case "$F" in
         "") info "arus cas (FCC): belum pernah diatur app";;
