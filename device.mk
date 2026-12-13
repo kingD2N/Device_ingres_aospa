@@ -80,3 +80,10 @@ $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
 # Vendor blobs
 $(call inherit-product, vendor/xiaomi/ingres/ingres-vendor.mk)
+
+# Gboard ingres (fix_gboard di skrip build): Play Store tidak bisa update Gboard mod diam-diam.
+# Penanda hanya dibuat saat Gboard ingres terpasang; GBOARD_STOCK=1 = Gboard GApps biasa.
+ifneq ($(wildcard vendor/gms/.ingres-gboard-mod vendor/pixel/gms/.ingres-gboard-mod vendor/google/gms/.ingres-gboard-mod),)
+PRODUCT_COPY_FILES += \
+    device/xiaomi/ingres/configs/sysconfig/ingres-gboard-update-owner.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/sysconfig/ingres-gboard-update-owner.xml
+endif
