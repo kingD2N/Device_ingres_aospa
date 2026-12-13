@@ -18,6 +18,7 @@
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-66       # langsung build kernel Linux 6.6 + root (ROM 6.6)
 #   bash <(curl -fsSL .../rom-menu.sh) cek-kernel      # cek versi kernel hasil build ROM (cek-kernel.sh)
 #   bash <(curl -fsSL .../rom-menu.sh) catatan         # catatan perbaikan semua ROM (GitHub vs source server)
+#   bash <(curl -fsSL .../rom-menu.sh) parts           # Ingres Parts terbaru ke semua source ROM (parts cek = status saja)
 #   bash <(curl -fsSL .../rom-menu.sh) layar           # lihat layar build yang sedang jalan (tmux attach)
 #   bash <(curl -fsSL .../rom-menu.sh) layar rros      # langsung layar build sesi 'rros'
 #   CATATAN=0 bash <(curl -fsSL .../rom-menu.sh) rros  # tanpa catatan perbaikan (lebih cepat)
@@ -269,6 +270,7 @@ catatan_rom() {     # catatan_rom <repo> <branch> <folder source> <nama ROM> [pa
         echo "${c_wr}[!!]${c_0} Catatan perbaikan $nm tidak bisa diambil dari GitHub (dilewati)."
     fi
     rm -rf "$t"
+    parts_ringkas "$dir"
 }
 
 # Ringkasan semua ROM + repo yang dipakai bersama (menu p / perintah "catatan").
@@ -317,6 +319,156 @@ catatan_semua() {
     done
     rm -rf "$t"
     echo "Detail per ROM: pilih ROM-nya di menu (5 perbaikan terakhir + status source server)."
+    echo "Ingres Parts di semua source server: menu ip (cek & perbarui tanpa sync penuh)."
+}
+
+# ---------------------------------------------------------------- Ingres Parts semua source
+# Semua ROM mengambil Ingres Parts (packages/apps/IngresParts, branch main) dan paket addons
+# (vendor/ingres/addons, branch addons) lewat local manifest. Menu ip memperbarui keduanya di
+# setiap source ROM di server tanpa sync penuh; source yang sedang dibuild/sync dilewati.
+# Hasilnya masuk ROM pada build berikutnya (cukup "build saja").
+PARTS=(
+    "packages/apps/IngresParts;Ingres_Parts;main;Ingres Parts"
+    "vendor/ingres/addons;LED_ingres_for_Notifikasi_system;addons;addons"
+)
+
+# Commit terbaru branch <branch> di GitHub kingD2N/<repo>.
+parts_remote() {    # parts_remote <repo> <branch>
+    cgit ls-remote "$GH/kingD2N/$1" "refs/heads/$2" 2>/dev/null | cut -c1-40
+}
+
+# Commit project <path> di source <folder> (kosong kalau project belum ada).
+parts_lokal() {     # parts_lokal <folder source> <path>
+    [ -e "$1/$2/.git" ] || return 0
+    git -C "$1/$2" rev-parse -q --verify HEAD 2>/dev/null
+}
+
+# Source sedang dipakai? Skrip build ROM itu jalan, atau proses build/sync (soong, ninja,
+# java, repo) yang folder kerjanya ada di dalam source itu.
+parts_sibuk() {     # parts_sibuk <folder source> <skrip build...>
+    local d="$1" s p c u
+    u=$(id -u)
+    shift
+    for s in "$@"; do
+        pgrep -u "$u" -f "^bash [^ ]*${s//./\\.}( |\$)" >/dev/null 2>&1 && return 0
+    done
+    for p in $(pgrep -u "$u" -x 'soong_ui|soong_build|ninja|java|python3?|repo' 2>/dev/null); do
+        c=$(readlink "/proc/$p/cwd" 2>/dev/null) || continue
+        case "$c/" in "$d"/*) return 0 ;; esac
+    done
+    return 1
+}
+
+# Satu baris status Ingres Parts di source satu ROM (bagian catatan per ROM).
+parts_ringkas() {   # parts_ringkas <folder source>
+    local d="$HOME/$1" lok rem
+    lok=$(parts_lokal "$d" packages/apps/IngresParts)
+    [ -n "$lok" ] || return 0
+    rem=$(parts_remote Ingres_Parts main)
+    [ -n "$rem" ] || return 0
+    if [ "$lok" = "$rem" ]; then
+        echo "  ${c_ok}✓${c_0} Ingres Parts di source server sudah terbaru (${rem:0:7})"
+    else
+        echo "  ${c_wr}●${c_0} Ingres Parts di source server ${lok:0:7}, terbaru ${rem:0:7}: pilih sync + build, atau menu ip (cepat)"
+    fi
+}
+
+# Cek & perbarui Ingres Parts + addons di semua source ROM di server (menu ip / perintah "parts").
+#   parts      tampilkan status, lalu tanya sebelum memperbarui
+#   parts cek  status saja
+#   parts ya   perbarui tanpa bertanya
+parts_semua() {     # parts_semua [cek|ya]
+    local mode="${1:-}" t r key sname dir d spec path repo br label lok line old miss sb a ok
+    local dirs=() perlu=() kosong="" belum="" tunda=""
+    local -A skrip=() rem=()
+    for r in "${ROMS[@]}"; do
+        IFS=';' read -r key _ _ _ sname _ <<<"$r"
+        dir=$(rom_srcdir "$key")
+        [[ " ${dirs[*]} " == *" $dir "* ]] || dirs+=("$dir")
+        [[ " ${skrip[$dir]:-} " == *" $sname "* ]] || skrip[$dir]="${skrip[$dir]:-} $sname"
+    done
+
+    t=$(mktemp -d "${TMPDIR:-/tmp}/parts-ingres.XXXXXX") || die "Tidak bisa membuat folder sementara"
+    info "Mengambil versi terbaru Ingres Parts dan addons dari GitHub..."
+    echo "${c_in}== Terbaru di GitHub ==${c_0}"
+    for spec in "${PARTS[@]}"; do
+        IFS=';' read -r path repo br label <<<"$spec"
+        catatan_clone "$repo" "$t/$repo" 1 "$br" || { rm -rf "$t"; die "Gagal membaca $label dari GitHub, coba lagi sebentar"; }
+        rem[$path]=$(git -C "$t/$repo" rev-parse -q --verify HEAD 2>/dev/null)
+        [ -n "${rem[$path]}" ] || { rm -rf "$t"; die "Gagal membaca $label dari GitHub, coba lagi sebentar"; }
+        printf '  %-13s %s\n' "$label" "$(git -C "$t/$repo" log -1 --format='%h  %ad  %s' --date=short HEAD | cut -c1-80)"
+    done
+    rm -rf "$t"
+
+    echo "${c_in}== Ingres Parts di source ROM server ==${c_0}  (✓ terbaru, ● versi lama, – belum ada)"
+    echo "  (evox = EvoX 5.10 & 6.6, aospa = AOSPA & PenguinOS)"
+    for dir in "${dirs[@]}"; do
+        d="$HOME/$dir"
+        [ -d "$d/.repo" ] || { kosong="$kosong $dir"; continue; }
+        line=""; old=0; miss=0
+        for spec in "${PARTS[@]}"; do
+            IFS=';' read -r path repo br label <<<"$spec"
+            lok=$(parts_lokal "$d" "$path")
+            if [ -z "$lok" ]; then
+                line="$line  $label –"; miss=1
+            elif [ "$lok" = "${rem[$path]}" ]; then
+                line="$line  $label ${c_ok}✓${c_0}"
+            else
+                line="$line  $label ${c_wr}●${c_0} $(git -C "$d/$path" log -1 --format='%h %ad' --date=format:'%d/%m' 2>/dev/null)"
+                old=1
+            fi
+        done
+        sb=""
+        # shellcheck disable=SC2086
+        parts_sibuk "$d" ${skrip[$dir]} && sb="  ${c_wr}[sedang build/sync: dilewati]${c_0}"
+        printf '  %-9s%s%s\n' "$dir" "$line" "$sb"
+        [ "$miss" = 1 ] && belum="$belum $dir"
+        if [ "$old" = 1 ]; then
+            if [ -z "$sb" ]; then perlu+=("$dir"); else tunda="$tunda $dir"; fi
+        fi
+    done
+    [ -n "$kosong" ] && echo "  Belum ada source:$kosong"
+    [ -n "$belum" ] && echo "${c_wr}[!!]${c_0} Ingres Parts/addons belum ada di:$belum → pilih ROM itu → 1) sync + build"
+    [ -n "$tunda" ] && echo "${c_wr}[!!]${c_0} Sedang build/sync:$tunda → jalankan menu ip lagi setelah selesai"
+    if [ ${#perlu[@]} -eq 0 ]; then
+        [ -n "$tunda" ] || echo "${c_ok}[OK]${c_0} Semua source yang ada sudah memakai Ingres Parts terbaru."
+        return 0
+    fi
+    [ "$mode" = cek ] && { info "Perbarui: menu ip (atau perintah: parts)"; return 0; }
+    [ "${MENU_DRY:-0}" = 1 ] && { echo "DRY: perbarui Ingres Parts di ${perlu[*]}"; return 0; }
+    if [ "$mode" != ya ]; then
+        read -rp "Perbarui Ingres Parts di ${#perlu[@]} source (${perlu[*]}) sekarang? [Y/n] " a
+        case "$a" in n|N) info "Dibatalkan."; return 0 ;; esac
+    fi
+
+    for dir in "${perlu[@]}"; do
+        d="$HOME/$dir"
+        # shellcheck disable=SC2086
+        if parts_sibuk "$d" ${skrip[$dir]}; then
+            echo "  $dir: build/sync baru saja mulai, dilewati"; continue
+        fi
+        ok=1
+        for spec in "${PARTS[@]}"; do
+            IFS=';' read -r path repo br label <<<"$spec"
+            lok=$(parts_lokal "$d" "$path")
+            [ -n "$lok" ] && [ "$lok" != "${rem[$path]}" ] || continue
+            # project repo selalu "detached": ambil branch dari GitHub lalu pindah ke commit-nya.
+            # repo sync berikutnya tetap normal (commit ini sama dengan revisi manifest).
+            if cgit -C "$d/$path" fetch -q --no-tags "$GH/kingD2N/$repo" "refs/heads/$br" \
+                && git -C "$d/$path" checkout -q --detach FETCH_HEAD 2>/dev/null; then
+                :
+            else
+                ok=0
+            fi
+        done
+        lok=$(parts_lokal "$d" packages/apps/IngresParts)
+        if [ "$ok" = 1 ]; then
+            echo "  ${c_ok}✓${c_0} $dir: Ingres Parts ${lok:0:7}"
+        else
+            echo "  ${c_er}✗${c_0} $dir: gagal diperbarui (perubahan lokal / jaringan). Pakai sync + build untuk ROM ini."
+        fi
+    done
+    info "Ingres Parts baru masuk ROM pada build berikutnya: pilih ROM → 2) build saja (atau 1) sync + build)."
 }
 
 find_rom() {
@@ -366,6 +518,7 @@ pick_rom() {
     echo "   d) Ruang disk & folder ROM di server" >&2
     echo "   v) Cek versi kernel hasil build ROM" >&2
     echo "   p) Catatan perbaikan semua ROM (GitHub vs source di server)" >&2
+    echo "  ip) Ingres Parts: cek & perbarui di semua source ROM (tanpa sync penuh)" >&2
     echo "${c_in}== Kernel ==${c_0}" >&2
     echo "  kl) Build kernel LineageOS 24 A17 LTS (kernel ROM terbaru + KernelSU & fitur seperti MIX)" >&2
     echo "  k6) Build kernel Linux 6.6 + root (untuk ROM 6.6 / EvoX 6.6, fitur seperti MIX)" >&2
@@ -386,6 +539,7 @@ pick_rom() {
         d|D) echo tools:disk; return 0 ;;
         v|V) echo kcek; return 0 ;;
         p|P) echo catatan; return 0 ;;
+        ip|IP|Ip|parts) echo parts; return 0 ;;
     esac
     [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le ${#vis[@]} ] || die "Pilihan ROM tidak ada"
     echo "${ROMS[${vis[$((n - 1))]}]}"
@@ -489,6 +643,7 @@ case "${1:-}" in
     twrp|tw) shift; rrun "$TWRP_URL" "$@" ;;
     ofox|of|orangefox) shift; ofox "$@" ;;
     catatan|perbaikan|changelog|p) catatan_semua; exit 0 ;;
+    parts|ip|ingresparts|ingres-parts) shift; parts_semua "${1:-}"; exit 0 ;;
     layar|lihat|attach|l) shift; layar_build "${1:-}" ;;
 esac
 if [ $# -ge 1 ]; then
@@ -502,6 +657,7 @@ else
     [ "$rom" = status ] && rrun "$STATUS_URL"
     [ "$rom" = kcek ] && rrun "$KCEK_URL"
     [ "$rom" = catatan ] && { catatan_semua; exit 0; }
+    [ "$rom" = parts ] && { parts_semua; exit 0; }
     [ "$rom" = layar ] && layar_build
     [ "$rom" = kernel ] && rrun "$KERNEL_URL"
     [ "$rom" = kernel-lts ] && rrun "$KERNEL_URL" lts
