@@ -55,7 +55,6 @@ find /data/system/dropbox -mmin -360 2>/dev/null | grep -iE 'tombstone|system_se
 echo
 
 # Isi crash di dropbox (teks atau .gz): proses, sinyal, pesan abort, 8 frame pertama.
-# Tombstone aplikasi GCam (libpairipcore) dilewati supaya crash sistem kelihatan.
 ZC=""
 for z in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox; do [ -x "$z" ] && ZC="$z zcat" && break; done
 [ -n "$ZC" ] || ZC="zcat"
@@ -66,7 +65,6 @@ for f in $(ls -t /data/system/dropbox 2>/dev/null); do
     p="/data/system/dropbox/$f"
     find "$p" -mmin -360 2>/dev/null | grep -q . || continue
     case "$f" in *.gz) body=$($ZC "$p" 2>/dev/null) ;; *) body=$(cat "$p" 2>/dev/null) ;; esac
-    echo "$body" | grep -aq 'libpairipcore' && continue
     k=$((k + 1))
     [ "$k" -gt 10 ] && break
     echo "-- $(date -r "$p" '+%H:%M:%S' 2>/dev/null) $f"
@@ -76,7 +74,7 @@ for f in $(ls -t /data/system/dropbox 2>/dev/null); do
     echo "$body" | grep -a -m 8 -E '^ +#[0-9]+ pc |^ +at '
     case "$f" in SYSTEM_RESTART@*) echo "$body" | head -n 12 ;; esac
 done
-[ "$k" = 0 ] && echo "   tidak ada crash sistem selain GCam"
+[ "$k" = 0 ] && echo "   tidak ada crash sistem"
 echo
 
 # Log kernel boot sebelumnya (kalau boot sebelumnya adalah boot yang gagal)
