@@ -234,6 +234,18 @@ catatan_belum() {   # catatan_belum <git dir GitHub> <commit server> <log>
     echo "$n"
 }
 
+# Saran untuk source server yang belum terbaru, sesuai aksi yang sedang dipilih
+# (CATATAN_AKSI: kosong = sync + build, sync, build, status; tidak diset = menu catatan).
+catatan_saran() {
+    if [ "${CATATAN_AKSI+x}" = x ]; then
+        case "$CATATAN_AKSI" in
+            ""|sync) echo "ikut dimuat oleh sync ini."; return ;;
+            build) echo "build saja tidak memuatnya, pilih 1) sync + build."; return ;;
+        esac
+    fi
+    echo "pilih sync + build."
+}
+
 # Tampilkan daftar perbaikan + status source server.
 catatan_tampil() {  # catatan_tampil <judul> <folder source> <git dir GitHub> <log>
     local lok belum=0 h t s tanda
@@ -252,9 +264,9 @@ catatan_tampil() {  # catatan_tampil <judul> <folder source> <git dir GitHub> <l
     elif [ "$belum" = 0 ]; then
         echo "${c_ok}[OK]${c_0} Source di server (~/$2) sudah memuat semua perbaikan di atas."
     elif ! git -C "$3" cat-file -e "$lok^{commit}" 2>/dev/null; then
-        echo "${c_wr}[!!]${c_0} Source di server lebih lama dari daftar ini (atau dari branch lain): pilih sync + build."
+        echo "${c_wr}[!!]${c_0} Source di server lebih lama dari daftar ini (atau dari branch lain): $(catatan_saran)"
     else
-        echo "${c_wr}[!!]${c_0} Source di server belum memuat $belum perbaikan (tanda ●): pilih sync + build."
+        echo "${c_wr}[!!]${c_0} Source di server belum memuat $belum perbaikan (tanda ●): $(catatan_saran)"
     fi
 }
 
@@ -369,7 +381,10 @@ parts_ringkas() {   # parts_ringkas <folder source>
     if [ "$lok" = "$rem" ]; then
         echo "  ${c_ok}✓${c_0} Ingres Parts di source server sudah terbaru (${rem:0:7})"
     else
-        echo "  ${c_wr}●${c_0} Ingres Parts di source server ${lok:0:7}, terbaru ${rem:0:7}: pilih sync + build, atau menu ip (cepat)"
+        case "${CATATAN_AKSI-x}" in
+            ""|sync) echo "  ${c_wr}●${c_0} Ingres Parts di source server ${lok:0:7}, terbaru ${rem:0:7}: ikut diperbarui oleh sync ini" ;;
+            *) echo "  ${c_wr}●${c_0} Ingres Parts di source server ${lok:0:7}, terbaru ${rem:0:7}: menu ip (cepat) atau sync + build" ;;
+        esac
     fi
 }
 
@@ -810,6 +825,7 @@ fi
 if [ "${CATATAN:-1}" != 0 ]; then
     case "${action:-}" in
         ""|build|sync|status)
+            CATATAN_AKSI="${action:-}"
             if [ -n "$prefix" ]; then
                 dtb="$branch"
                 case " $preset " in *" KERNEL66=1 "*) dtb="evox-cnb-6.6" ;; esac   # device tree EvoX 6.6
@@ -928,11 +944,17 @@ case "${action:-}" in
             [ ${#args[@]} -gt 0 ] && cmd="$cmd$(printf ' %q' "${args[@]}")"
             cmd="$cmd; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
             sesi_mulai "$sess" "$cmd" || die "Gagal membuat sesi '$sess' ($SESI_BE). Kirim pesan di atas untuk diperiksa."
-            echo "${c_ok}[OK]${c_0} Build berjalan di sesi '$sess' ($SESI_BE, aman kalau Termius ditutup)."
-            echo "   Lihat layar build : menu l (atau $(sesi_cara_buka "$sess"))"
+            case "${action:-}" in
+                sync) kerja=Sync ;;
+                upload) kerja=Upload ;;
+                *) kerja=Build ;;
+            esac
+            echo "${c_ok}[OK]${c_0} $kerja berjalan di sesi '$sess' ($SESI_BE, aman kalau Termius ditutup)."
+            echo "   Lihat layarnya    : menu l (atau $(sesi_cara_buka "$sess"))"
             echo "   Cek progres saja  : menu ROM ini → 3) lihat progres"
+            echo "   Kalau layar menampilkan \"Selesai. Tekan Enter untuk menutup.\", $kerja sudah selesai."
             if [ "${interactive:-0}" = 1 ] && [ "${MENU_DRY:-0}" != 1 ]; then
-                read -rp "Buka layar build sekarang? [Y/n] " a
+                read -rp "Buka layar $(echo "$kerja" | tr '[:upper:]' '[:lower:]') sekarang? [Y/n] " a
                 case "$a" in n|N) ;; *) layar_build "$sess" ;; esac
             fi
             exit 0
