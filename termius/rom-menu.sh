@@ -589,7 +589,7 @@ OFOX_URL="$RAW/device_xiaomi_ingres_recovery/OFOX/server/build_ofox_ingres.sh"
 # build tetap jalan kalau Termius ditutup.
 ofox() {
     local f="$HOME/build_ofox_ingres.sh" a q=""
-    curl -fsSL -o "$f.new" "$OFOX_URL?$(date +%s)" || die "Gagal unduh script OrangeFox, coba lagi sebentar"
+    curl -fsSL -o "$f.new" "$(raw_segar "$OFOX_URL")" || die "Gagal unduh script OrangeFox, coba lagi sebentar"
     bash -n "$f.new" || die "Script OrangeFox yang diunduh rusak, coba lagi"
     mv -f "$f.new" "$f"
     for a in "$@"; do q="$q '${a//\'/}'"; done
@@ -608,10 +608,22 @@ ofox() {
 }
 # Jalankan skrip dari GitHub. Kalau unduhan gagal (jaringan/raw GitHub), berhenti dengan
 # pesan jelas; "exec bash <(curl ...)" biasa diam-diam tidak menjalankan apa pun.
+# URL raw yang dikunci ke commit terbaru branch-nya. raw.githubusercontent menyimpan cache
+# ±5 menit per nama branch (tanda ?waktu tidak menolong), jadi script yang baru di-push bisa
+# terunduh versi lama. Commit dibaca lewat git ls-remote (tanpa cache); gagal = URL branch biasa.
+raw_segar() {   # raw_segar <URL $RAW/<repo>/<branch>/<berkas>>
+    local url="$1" rest repo br file sha
+    rest=${url#"$RAW"/}
+    if [ "$rest" = "$url" ]; then echo "$url"; return; fi
+    repo=${rest%%/*}; rest=${rest#*/}
+    br=${rest%%/*}; file=${rest#*/}
+    sha=$(cgit ls-remote "$GH/kingD2N/$repo" "refs/heads/$br" 2>/dev/null | cut -c1-40)
+    if [ ${#sha} = 40 ]; then echo "$RAW/$repo/$sha/$file"; else echo "$url?$(date +%s)"; fi
+}
 rrun() {
     local u="$1" s
     shift
-    s=$(curl -fsSL "$u?$(date +%s)") && [ -n "$s" ] || die "Gagal unduh ${u##*/}, coba lagi sebentar"
+    s=$(curl -fsSL "$(raw_segar "$u")") && [ -n "$s" ] || die "Gagal unduh ${u##*/}, coba lagi sebentar"
     exec bash <(printf '%s\n' "$s") "$@"
 }
 # Lihat layar build yang sedang jalan (tmux attach / screen -x). Build tetap jalan saat keluar.
@@ -644,7 +656,7 @@ layar_build() {     # layar_build [nama sesi]
     sesi_buka "$s"
 }
 tools() {
-    curl -fsSL -o "$HOME/server-tools.sh" "$TOOLS_URL?$(date +%s)" || die "Gagal unduh alat server, coba lagi sebentar"
+    curl -fsSL -o "$HOME/server-tools.sh" "$(raw_segar "$TOOLS_URL")" || die "Gagal unduh alat server, coba lagi sebentar"
     exec bash "$HOME/server-tools.sh" "$@"
 }
 case "${1:-}" in
@@ -889,7 +901,7 @@ fi
 
 script="$HOME/$sname"
 echo "${c_in}[..]${c_0} Unduh script terbaru: $name"
-curl -fsSL -o "$script.new" "$RAW/$path?$(date +%s)" || die "Gagal unduh $RAW/$path"
+curl -fsSL -o "$script.new" "$(raw_segar "$RAW/$path")" || die "Gagal unduh $RAW/$path"
 bash -n "$script.new" || die "Script yang diunduh rusak, coba lagi"
 mv -f "$script.new" "$script"
 
