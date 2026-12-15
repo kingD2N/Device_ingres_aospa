@@ -343,21 +343,27 @@ $NO $NAMA: periode ${PER} ms, putus $PUTUS kali, CPU ${CPU}%, kresek $JAWAB"
         for t in /proc/$p/task/*; do
             pol=$(awk '{print $41}' "$t/stat" 2>/dev/null)
             [ "$pol" = 1 ] || [ "$pol" = 2 ] || continue
-            log "  $(cat "$t/comm" 2>/dev/null) tid ${t##*/}: $(awk '{print "policy " $41 " prio " $40}' "$t/stat")"
+            uc=$(sed -n 's/^uclamp\.min *: *\([0-9]*\).*/\1/p' "$t/sched" 2>/dev/null | head -n1)
+            log "  $(cat "$t/comm" 2>/dev/null) tid ${t##*/}: $(awk '{print "policy " $41 " prio " $40 " cpu " $39}' "$t/stat") uclamp.min ${uc:-?}"
         done
     done
     kill "$LCPID" 2>/dev/null
     log "-- logcat ronde $NO:"
-    grep -iE 'spatial|HAL output buffer size|priority boost|underrun|xrun|glitch|libswspat|AHAL.*(err|fail)|PAL.*(err|fail)|Dlb' "$LC" | tail -100 >> "$O"
+    grep -iE 'spatial|HAL output buffer size|priority boost|util_min|underrun|xrun|glitch|libswspat|AHAL.*(err|fail)|PAL.*(err|fail)|Dlb' "$LC" | tail -100 >> "$O"
 }
 
-say "== spasial.sh v3 (ukur suara putus) $(date '+%d/%m/%Y %H:%M:%S')"
+say "== spasial.sh v4 (ukur suara putus) $(date '+%d/%m/%Y %H:%M:%S')"
 say "ROM: $(getprop ro.build.display.id)"
 say "Kernel: $(uname -r)"
 log "sku: $SKU   policy: $POL   efek: $FX"
 log "ro.audio.spatializer_enabled=$(getprop ro.audio.spatializer_enabled)"
 log "ro.audio.stereo_spatialization_enabled=$(getprop ro.audio.stereo_spatialization_enabled)"
 log "persist.vendor.audio.spatializer.speaker_enabled=$(getprop persist.vendor.audio.spatializer.speaker_enabled)"
+log "audio.spatializer.priority=$(getprop audio.spatializer.priority) audio.spatializer.effect.util_clamp_min=$(getprop audio.spatializer.effect.util_clamp_min)"
+# Blob Dolby: libdlbpreg 64-bit 29592 byte = blob API 33 hardware_dolby sony-A17-test
+DP=$(wc -c < /vendor/lib64/libdlbpreg.so 2>/dev/null)
+case "$DP" in 29592) DV="API 33 (sony-A17-test)";; "") DV="tidak ada";; *) DV="lama ($DP byte)";; esac
+say "Dolby libdlbpreg: $DV   uclamp efek spasial: $(getprop audio.spatializer.effect.util_clamp_min)"
 log "audio.spatializer.priority=$(getprop audio.spatializer.priority)"
 log "persist.bluetooth.a2dp_offload.disabled=$(getprop persist.bluetooth.a2dp_offload.disabled)"
 log "vendor.audio_hal.period_size=$PS_ASLI"
