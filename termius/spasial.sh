@@ -1,9 +1,10 @@
 #!/system/bin/sh
 # Telusuri suara kresek Audio spasial (Spatializer Dolby, libswspatializer) di ROM ingres.
 # Terminal MT Manager, setelah su:
-#   sh /sdcard/Download/spasial2.sh        (3 ronde: asli, deep buffer, 10 ms)
-#   sh /sdcard/Download/spasial2.sh 2      (hanya ronde 2; bisa juga 1 atau 3)
-# (disimpan di HP sebagai spasial2.sh supaya tidak tertukar dengan versi pertama)
+#   sh /sdcard/Download/spasial3.sh        (3 ronde: asli, deep buffer, 10 ms)
+#   sh /sdcard/Download/spasial3.sh 2      (hanya ronde 2; bisa juga 1 atau 3)
+# ROM yang sudah membawa Audio spasial (RROS dengan SPATIAL=1) cukup diukur apa adanya.
+# Ukuran kresek paling jujur: "suara putus" = lompatan posisi HAL (disc) selama uji.
 # Pakai keluaran yang SAMA di semua ronde: speaker HP, headset kabel/USB, atau Bluetooth.
 #
 # Yang dilakukan: menyalakan Spatializer SEMENTARA tanpa menyentuh file vendor. Salinan
@@ -135,6 +136,10 @@ pulih() {
     [ "$PULIH_SUDAH" = 1 ] && return
     PULIH_SUDAH=1
     [ -n "$LCPID" ] && kill "$LCPID" 2>/dev/null
+    if [ "$MODE" = rom ]; then
+        echo "Hasil lengkap: $O"
+        return
+    fi
     echo
     echo "Mengembalikan konfigurasi audio asli..."
     ikat lepas x "$POL" x "$FX"
@@ -190,6 +195,8 @@ ambil() { sed -n "s/^ *$1: *\([0-9][0-9]*\).*/\1/p" | head -n1; }
 maks() { grep -m1 "$1" | sed -n 's/.*max=\([0-9.]*\).*/\1/p'; }
 rata() { grep -m1 "$1" | sed -n 's/.*ave=\([0-9.]*\).*/\1/p'; }
 ticks() { awk '{print $14 + $15}' "/proc/$1/task/$2/stat" 2>/dev/null; }
+# "disc" di Timestamp stats = posisi HAL melompat (suara putus/kresek), dihitung sejak thread dibuat.
+putus() { sed -n 's/.*Timestamp stats: n=[0-9]* disc=\([0-9]*\).*/\1/p' | head -n1; }
 kebijakan() {
     awk '{ p = $41; s = (p == 1 ? "SCHED_FIFO" : (p == 2 ? "SCHED_RR" : "biasa (CFS)"));
            if (p == 1 || p == 2) s = s " prio " $40; print s }' "/proc/$1/task/$2/stat" 2>/dev/null
@@ -202,6 +209,13 @@ ronde() {
     NO=$1; NAMA=$2; FLAGS=$3; PS=$4
     say ""
     say "=================== Ronde $NO: $NAMA ==================="
+    if [ "$NO" = ROM ]; then
+        LC=$W/logcatROM.txt
+        logcat -v time -b main,system,crash -T "$(date '+%m-%d %H:%M:%S.000')" > "$LC" 2>/dev/null &
+        LCPID=$!
+        ronde_ukur
+        return
+    fi
     log "flags: $FLAGS   vendor.audio_hal.period_size: ${PS:-bawaan}"
     ikat lepas x "$POL" x "$FX"
     if ! buat_uji "$FLAGS"; then
@@ -237,6 +251,11 @@ $NO $NAMA: Spatializer tidak terpasang"
         return
     fi
 
+    ronde_ukur
+}
+
+# Bagian pengukuran ronde (dipakai juga untuk ROM yang sudah membawa Audio spasial).
+ronde_ukur() {
     log "-- Spatializer di audio policy:"
     c dumpsys media.audio_policy | grep -i -m8 'spatial' >> "$O"
 
@@ -272,6 +291,7 @@ $NO $NAMA: thread spasial tidak muncul"
     S1=$(date +%s)
     W1=$(echo "$B1" | ambil 'Total writes')
     D1=$(echo "$B1" | ambil 'Delayed writes')
+    P1=$(echo "$B1" | putus)
     echo
     echo "Sekarang keluar ke Shopee/Chrome/YouTube dan scroll terus minimal 30 detik, musik tetap"
     echo "jalan. Dengarkan kresek. Setelah itu kembali ke sini dan tekan Enter."
@@ -291,6 +311,8 @@ $NO $NAMA: thread spasial tidak muncul"
     NORM=$(echo "$B2" | ambil 'Normal frame count')
     W2=$(echo "$B2" | ambil 'Total writes')
     D2=$(echo "$B2" | ambil 'Delayed writes')
+    P2=$(echo "$B2" | putus)
+    PUTUS=$(( ${P2:-0} - ${P1:-0} ))
     PMAX=$(echo "$B2" | maks 'Process time ms')
     PAVE=$(echo "$B2" | rata 'Process time ms')
     JMAX=$(echo "$B2" | maks 'jitter ms')
@@ -306,11 +328,12 @@ $NO $NAMA: thread spasial tidak muncul"
     say "Jitter tulis HAL   : maks ${JMAX:-?} ms"
     say "Write selama uji   : $(( ${W2:-0} - ${W1:-0} )) kali, terlambat $(( ${D2:-0} - ${D1:-0} )) kali (${DUR} detik)"
     say "Beban CPU thread   : ${CPU}% satu inti   prioritas: ${KEB:-?}"
+    say "Suara putus (HAL)  : $PUTUS kali selama uji (ukuran kresek; 0 = bersih)"
     say "Kresek (kata kamu) : $JAWAB"
     LEWAT=$(awk -v p="${PMAX:-0}" -v q="$PER" 'BEGIN { if (q + 0 > 0 && p + 0 >= q + 0) print "YA"; else print "tidak" }')
     say "Proses > periode   : $LEWAT"
     RINGKAS="$RINGKAS
-$NO $NAMA: periode ${PER} ms, proses maks ${PMAX:-?} ms, terlambat $(( ${D2:-0} - ${D1:-0} )), CPU ${CPU}%, kresek $JAWAB"
+$NO $NAMA: periode ${PER} ms, putus $PUTUS kali, CPU ${CPU}%, kresek $JAWAB"
 
     log ""
     log "-- Blok thread spasial (sesudah uji):"
@@ -328,7 +351,7 @@ $NO $NAMA: periode ${PER} ms, proses maks ${PMAX:-?} ms, terlambat $(( ${D2:-0} 
     grep -iE 'spatial|HAL output buffer size|priority boost|underrun|xrun|glitch|libswspat|AHAL.*(err|fail)|PAL.*(err|fail)|Dlb' "$LC" | tail -100 >> "$O"
 }
 
-say "== spasial.sh v2 (speaker ikut) $(date '+%d/%m/%Y %H:%M:%S')"
+say "== spasial.sh v3 (ukur suara putus) $(date '+%d/%m/%Y %H:%M:%S')"
 say "ROM: $(getprop ro.build.display.id)"
 say "Kernel: $(uname -r)"
 log "sku: $SKU   policy: $POL   efek: $FX"
@@ -349,19 +372,22 @@ if [ "$(getprop ro.audio.spatializer_enabled)" != true ]; then
     say "ro.audio.spatializer_enabled bukan true: Android tidak akan menampilkan Audio spasial."
     exit 1
 fi
+MODE=uji
 if ikat cek x "$POL"; then
-    # Sisa uji sebelumnya (bind mount) dilepas dulu; kalau masih ada, berarti file vendor
-    # sendiri sudah berisi spatializer.
+    # Sisa uji sebelumnya (bind mount) dilepas dulu; kalau masih ada, berarti ROM sendiri sudah
+    # membawa Audio spasial: cukup diukur apa adanya (tanpa mengubah apa pun).
     ikat lepas x "$POL" x "$FX"
     if ikat cek x "$POL"; then
-        say "File vendor sudah berisi spatializer (mis. file audio teman). Kembalikan file asli dulu."
-        exit 1
+        MODE=rom
+        say "ROM ini sudah membawa Audio spasial: diukur apa adanya, tidak ada yang diubah."
     fi
 fi
 
 trap 'pulih; exit 1' INT TERM HUP
 
+[ "$MODE" = rom ] && PILIH=ROM
 case "$PILIH" in
+    ROM) ronde ROM "Audio spasial bawaan ROM" "" "" ;;
     1) ronde 1 "asli (5 ms)" "AUDIO_OUTPUT_FLAG_SPATIALIZER" "" ;;
     2) ronde 2 "deep buffer (40 ms)" "AUDIO_OUTPUT_FLAG_SPATIALIZER AUDIO_OUTPUT_FLAG_DEEP_BUFFER" "" ;;
     3) ronde 3 "low latency 10 ms" "AUDIO_OUTPUT_FLAG_SPATIALIZER" 480 ;;
