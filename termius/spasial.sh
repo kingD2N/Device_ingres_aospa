@@ -3,8 +3,7 @@
 # Terminal MT Manager, setelah su:
 #   sh /sdcard/Download/spasial.sh        (3 ronde: asli, deep buffer, 10 ms)
 #   sh /sdcard/Download/spasial.sh 2      (hanya ronde 2; bisa juga 1 atau 3)
-# Pakai headset/earphone (kabel, USB, atau Bluetooth) yang SAMA di semua ronde. Speaker tidak
-# didukung Spatializer Dolby di ROM ini.
+# Pakai keluaran yang SAMA di semua ronde: speaker HP, headset kabel/USB, atau Bluetooth.
 #
 # Yang dilakukan: menyalakan Spatializer SEMENTARA tanpa menyentuh file vendor. Salinan
 # audio_policy_configuration.xml + audio_effects.xml yang sudah ditambah "spatial output" dipasang
@@ -85,10 +84,10 @@ ikat() {
     fi
 }
 
-mulai_ulang_audio() {
-    for p in $(pgrep -f 'android.hardware.audio.service' 2>/dev/null); do kill "$p" 2>/dev/null; done
-    sleep 1
-    for p in $(pidof audioserver); do kill "$p" 2>/dev/null; done
+# Cukup audioserver yang dihentikan: init ikut memulai ulang HAL audio (onrestart), jadi
+# audio_effects.xml ikut dibaca ulang. Satu kali saja; dua kali berturut-turut membuat
+# AudioService kadang bertanya sebelum Spatializer siap ("No Spatializer found").
+tunggu_audio() {
     i=0
     while [ $i -lt 30 ]; do
         sleep 1
@@ -96,14 +95,45 @@ mulai_ulang_audio() {
         pidof audioserver >/dev/null &&
             service check media.audio_policy 2>/dev/null | grep -q ": found" && break
     done
-    # AudioService (system_server) menyambung ulang dan memasang lagi Spatializer.
+}
+mulai_ulang_audio() {
+    for p in $(pidof audioserver); do kill "$p" 2>/dev/null; done
+    tunggu_audio
     sleep 5
+}
+# Mulai ulang lalu tunggu AudioService memasang Spatializer (dibaca dari logcat $1). Bila
+# AudioService tidak menemukannya, ulangi (maks 3 kali).
+mulai_ulang_spasial() {
+    coba=0
+    while [ $coba -lt 3 ]; do
+        coba=$((coba + 1))
+        awal=$(wc -l < "$1")
+        for p in $(pidof audioserver); do kill "$p" 2>/dev/null; done
+        tunggu_audio
+        hasil=""
+        i=0
+        while [ $i -lt 15 ]; do
+            sleep 1
+            i=$((i + 1))
+            hasil=$(tail -n +$((awal + 1)) "$1" | grep -oE 'No Spatializer found|setting capable level to [A-Z_]+' | tail -n1)
+            [ -n "$hasil" ] && break
+        done
+        log "   mulai ulang audio $coba: ${hasil:-tidak ada kabar dari SpatializerHelper}"
+        case "$hasil" in
+            "setting capable level"*) sleep 2; return 0 ;;
+        esac
+    done
+    return 1
+}
+spasial_audio() {
+    c dumpsys audio | awk '/^# Spatial audio/ { f = 1 } f && n < 45 { print; n++ }'
 }
 
 PULIH_SUDAH=0
 pulih() {
     [ "$PULIH_SUDAH" = 1 ] && return
     PULIH_SUDAH=1
+    [ -n "$LCPID" ] && kill "$LCPID" 2>/dev/null
     echo
     echo "Mengembalikan konfigurasi audio asli..."
     ikat lepas x "$POL" x "$FX"
@@ -120,7 +150,7 @@ pulih() {
 }
 
 # Salinan uji: tambah pustaka + efek spatializer, mixPort "spatial output" di modul primary,
-# dan rute ke headset kabel, USB, Bluetooth (A2DP). Speaker tidak ikut.
+# dan rute ke speaker, headset kabel, USB, Bluetooth (A2DP).
 buat_uji() {
     if grep -q 'libswspatializer' "$FX"; then
         cp -f "$FX" "$W/fx.xml"
@@ -140,7 +170,7 @@ buat_uji() {
             print "                </mixPort>"
             m = 1
         }
-        prim && /<route / { r = ($0 ~ /sink="(Wired Headset|Wired Headphones|USB Device Out|USB Headset Out|BT A2DP Out|BT A2DP Headphones|BT A2DP Speaker)"/) }
+        prim && /<route / { r = ($0 ~ /sink="(Speaker|Wired Headset|Wired Headphones|USB Device Out|USB Headset Out|BT A2DP Out|BT A2DP Headphones|BT A2DP Speaker)"/) }
         prim && r && /sources="/ { sub(/sources="/, "sources=\"spatial output,"); r = 0; n++ }
         /<\/module>/ { prim = 0 }
         { print }
@@ -165,6 +195,7 @@ kebijakan() {
 }
 
 RINGKAS=""
+LCPID=""
 
 ronde() {
     NO=$1; NAMA=$2; FLAGS=$3; PS=$4
@@ -190,18 +221,28 @@ ronde() {
         say "GAGAL memasang konfigurasi uji (bind mount). Ronde dilewati."
         return
     fi
-    T0=$(date '+%m-%d %H:%M:%S.000')
+    # logcat direkam terus selama ronde (buffer HP cepat penuh, logcat -d bisa kehilangan awal ronde).
+    LC=$W/logcat$NO.txt
+    logcat -v time -b main,system,crash -T "$(date '+%m-%d %H:%M:%S.000')" > "$LC" 2>/dev/null &
+    LCPID=$!
+    sleep 1
     echo "Memulai ulang layanan audio (musik akan berhenti sebentar)..."
-    mulai_ulang_audio
+    if ! mulai_ulang_spasial "$LC"; then
+        say "Spatializer tidak terpasang setelah 3 kali mulai ulang audio. Ronde dilewati."
+        kill "$LCPID" 2>/dev/null
+        grep -iE 'spatial|AudioPolicy.*(error|fail)|libswspat|Dlb' "$LC" | tail -60 >> "$O"
+        RINGKAS="$RINGKAS
+$NO $NAMA: Spatializer tidak terpasang"
+        return
+    fi
 
     log "-- Spatializer di audio policy:"
     c dumpsys media.audio_policy | grep -i -m8 'spatial' >> "$O"
-    log "-- AudioService (dumpsys audio):"
-    c dumpsys audio | grep -i -m12 'spatial' >> "$O"
 
     echo
-    echo "1. Putar musik lewat headset/Bluetooth (YouTube Music, Spotify, dll)."
-    echo "2. Pastikan Audio spasial NYALA (Setelan > Suara, atau detail perangkat Bluetooth)."
+    echo "1. Putar musik (YouTube Music, Spotify, dll) lewat keluaran yang sama dengan ronde lain."
+    echo "2. Nyalakan Audio spasial: Setelan > Suara & getaran > Audio spasial"
+    echo "   (untuk speaker: sakelar Speaker ponsel; Bluetooth: di detail perangkat Bluetooth)."
     echo "3. Kembali ke sini lalu tekan Enter."
     B1=""
     n=0
@@ -213,10 +254,13 @@ ronde() {
         echo "Thread spasial belum ada: Audio spasial belum aktif, musik belum jalan, atau keluaran"
         echo "bukan headset/Bluetooth. Periksa lalu tekan Enter lagi."
     done
+    log "-- AudioService (dumpsys audio, Spatial audio):"
+    spasial_audio >> "$O"
     if [ -z "$B1" ]; then
         say "Thread spasial tidak pernah muncul. Ronde dilewati."
+        kill "$LCPID" 2>/dev/null
         log "-- logcat:"
-        logcat -d -v time -T "$T0" 2>/dev/null | grep -iE 'spatial|AudioPolicy.*(error|fail)|libswspat' | tail -40 >> "$O"
+        grep -iE 'spatial|AudioPolicy.*(error|fail)|libswspat|Dlb' "$LC" | tail -60 >> "$O"
         RINGKAS="$RINGKAS
 $NO $NAMA: thread spasial tidak muncul"
         return
@@ -278,8 +322,9 @@ $NO $NAMA: periode ${PER} ms, proses maks ${PMAX:-?} ms, terlambat $(( ${D2:-0} 
             log "  $(cat "$t/comm" 2>/dev/null) tid ${t##*/}: $(awk '{print "policy " $41 " prio " $40}' "$t/stat")"
         done
     done
+    kill "$LCPID" 2>/dev/null
     log "-- logcat ronde $NO:"
-    logcat -d -v time -T "$T0" 2>/dev/null | grep -iE 'spatial|HAL output buffer size|priority boost|underrun|xrun|glitch|libswspat|AHAL.*(err|fail)|PAL.*(err|fail)|dolby|dlb' | tail -80 >> "$O"
+    grep -iE 'spatial|HAL output buffer size|priority boost|underrun|xrun|glitch|libswspat|AHAL.*(err|fail)|PAL.*(err|fail)|Dlb' "$LC" | tail -100 >> "$O"
 }
 
 say "== spasial.sh $(date '+%d/%m/%Y %H:%M:%S')"
