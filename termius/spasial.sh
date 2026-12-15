@@ -1,8 +1,9 @@
 #!/system/bin/sh
 # Telusuri suara kresek Audio spasial (Spatializer Dolby, libswspatializer) di ROM ingres.
 # Terminal MT Manager, setelah su:
-#   sh /sdcard/Download/spasial.sh        (3 ronde: asli, deep buffer, 10 ms)
-#   sh /sdcard/Download/spasial.sh 2      (hanya ronde 2; bisa juga 1 atau 3)
+#   sh /sdcard/Download/spasial2.sh        (3 ronde: asli, deep buffer, 10 ms)
+#   sh /sdcard/Download/spasial2.sh 2      (hanya ronde 2; bisa juga 1 atau 3)
+# (disimpan di HP sebagai spasial2.sh supaya tidak tertukar dengan versi pertama)
 # Pakai keluaran yang SAMA di semua ronde: speaker HP, headset kabel/USB, atau Bluetooth.
 #
 # Yang dilakukan: menyalakan Spatializer SEMENTARA tanpa menyentuh file vendor. Salinan
@@ -327,7 +328,7 @@ $NO $NAMA: periode ${PER} ms, proses maks ${PMAX:-?} ms, terlambat $(( ${D2:-0} 
     grep -iE 'spatial|HAL output buffer size|priority boost|underrun|xrun|glitch|libswspat|AHAL.*(err|fail)|PAL.*(err|fail)|Dlb' "$LC" | tail -100 >> "$O"
 }
 
-say "== spasial.sh $(date '+%d/%m/%Y %H:%M:%S')"
+say "== spasial.sh v2 (speaker ikut) $(date '+%d/%m/%Y %H:%M:%S')"
 say "ROM: $(getprop ro.build.display.id)"
 say "Kernel: $(uname -r)"
 log "sku: $SKU   policy: $POL   efek: $FX"
