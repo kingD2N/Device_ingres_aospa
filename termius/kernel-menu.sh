@@ -439,7 +439,7 @@ main_menu() {
     echo "  6) Hapus folder kerja kernel (hemat disk)"
     echo "  7) Build kernel LineageOS 24 A17 LTS (langsung, tinggal pilih KernelSU & fitur)"
     echo "  8) Buka layar build yang sedang berjalan"
-    echo "  9) Build kernel Linux 6.6 + root (untuk ROM 6.6 / EvoX 6.6, fitur seperti MIX)"
+    echo "  9) Build kernel Linux 6.6 + root (untuk ROM 6.6: EvoX 6.6 / RROS 6.6, fitur seperti MIX)"
     echo "  0) Keluar"
     read -rp "Nomor [1]: " n
     case "${n:-1}" in

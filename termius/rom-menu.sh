@@ -9,6 +9,8 @@
 #   bash <(curl -fsSL .../rom-menu.sh) evox status     # perintah lain: build, sync, status, upload, clean, bersih
 #   bash <(curl -fsSL .../rom-menu.sh) evox66          # EvoX dengan kernel Linux 6.6 kingD2N (KERNEL66=1)
 #   bash <(curl -fsSL .../rom-menu.sh) evox66 cek66    # cek commit source kernel 6.6 + fstab (tanpa build)
+#   bash <(curl -fsSL .../rom-menu.sh) rros66          # RROS dengan kernel Linux 6.6 kingD2N (KERNEL66=1)
+#   bash <(curl -fsSL .../rom-menu.sh) rros66 cek66    # cek source RROS kernel 6.6 (tanpa build)
 #   GAPPS=0 bash <(curl -fsSL .../rom-menu.sh) lunaris # pengaturan ditulis di depan seperti biasa
 #   bash <(curl -fsSL .../rom-menu.sh) kunci           # alat server: kunci, backup, pulihkan, disk
 #   bash <(curl -fsSL .../rom-menu.sh) twrp            # build TWRP (twrp-menu.sh: build/sync/status/stop/upload)
@@ -67,10 +69,13 @@ ROMS=(
     # Source dan sesi sama dengan EvoX biasa; sync di sini memindah source ke kernel 6.6,
     # sync lewat "Evolution X" biasa (kernel 1) mengembalikannya ke 5.10.
     "evox66;Evolution X + kernel Linux 6.6 kingD2N;evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
+    # Sama seperti evox66: source dan sesi RROS dipakai bersama, sync di sini pindah ke 6.6
+    # (device tree rros-17.0-6.6), sync lewat RROS biasa (kernel 1) kembali ke 5.10.
+    "rros66;ResurrectedRemix OS + kernel Linux 6.6 kingD2N;rros-;rros-17.0;build-rros.sh;ResurrectedRemixOS/manifest;^rr-[0-9]+\.[0-9]+$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla"
 )
-ALIASES="evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
+ALIASES="evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rros6=rros66 rros6.6=rros66 rr66=rros66 rr6=rros66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
-BLOCKED=" alpha-17.0 evox-cnb-6.6 "   # evox-cnb-6.6 = device tree kernel 6.6 (dipakai lewat KERNEL66=1 / menu evox66)
+BLOCKED=" alpha-17.0 evox-cnb-6.6 rros-17.0-6.6 "   # *-6.6 = device tree kernel 6.6 (dipakai lewat KERNEL66=1 / menu evox66, rros66)
 ACTIONS=(
     "|sync + build (dari awal)"
     "build|build saja (lanjut build sebelumnya)"
@@ -184,6 +189,7 @@ rom_branch() {  # rom_branch <awalan> <cadangan> <daftar branch>
 rom_srcdir() {
     case "$1" in
         evox66) echo evox ;;        # EvoX 5.10 dan 6.6 memakai source yang sama
+        rros66) echo rros ;;        # RROS 5.10 dan 6.6 memakai source yang sama
         penguin) echo aospa ;;      # PenguinOS dibuild dari source AOSPA
         *) echo "$1" ;;
     esac
@@ -301,6 +307,7 @@ catatan_semua() {
         if [ -n "$prefix" ]; then
             b=$(rom_branch "$prefix" "$fallback" "$heads_dev")
             [ "$key" = evox66 ] && b=evox-cnb-6.6
+            [ "$key" = rros66 ] && b=rros-17.0-6.6
             g="$t/dev"; log=$(catatan_log "$g" "refs/heads/$b")
         else
             g="$t/aospa"; log=$(catatan_log "$g" HEAD . ':(exclude)termius')
@@ -417,7 +424,7 @@ parts_semua() {     # parts_semua [cek|ya]
     rm -rf "$t"
 
     echo "${c_in}== Ingres Parts di source ROM server ==${c_0}  (✓ terbaru, ● versi lama, – belum ada)"
-    echo "  (evox = EvoX 5.10 & 6.6, aospa = AOSPA & PenguinOS)"
+    echo "  (evox = EvoX 5.10 & 6.6, rros = RROS 5.10 & 6.6, aospa = AOSPA & PenguinOS)"
     for dir in "${dirs[@]}"; do
         d="$HOME/$dir"
         [ -d "$d/.repo" ] || { kosong="$kosong $dir"; continue; }
@@ -496,9 +503,9 @@ find_rom() {
     return 1
 }
 
-# Kernel yang sedang ada di source EvoX: 66 / 510 / kosong (belum ada source)
-evox_kernel() {
-    local d="${SRC:-$HOME/evox}"
+# Kernel source ROM (EvoX/RROS) di server: 66 = kernel 6.6, 510 = kernel 5.10, kosong = belum ada
+src_kernel() {
+    local d="${SRC:-$HOME/$1}"
     [ -d "$d/.repo" ] || return 0
     if [ -d "$d/kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-kernel" ]; then echo 66; else echo 510; fi
 }
@@ -507,23 +514,27 @@ evox_kernel() {
 HIDDEN=" "
 
 pick_rom() {
-    local i=1 j r n k vis=()
-    k=$(evox_kernel)
+    local i=1 j r n k vis=() rkey
+    local -A ksrc=()
+    ksrc[evox]=$(src_kernel evox); ksrc[rros]=$(src_kernel rros)
     echo "${c_in}== Pilih ROM ==${c_0}  (semua ROM ditandatangani kingD2N)" >&2
     for j in "${!ROMS[@]}"; do
         r="${ROMS[$j]}"
         [[ "$HIDDEN" == *" ${r%%;*} "* ]] && continue
         vis+=("$j")
         n="${r#*;}"; printf '  %2d) %s' $i "${n%%;*}" >&2
-        if [ "${r%%;*}" = evox ]; then
-            case "$k" in
-                66)  printf '  [source: kernel 6.6]' >&2 ;;
-                510) printf '  [source: kernel 5.10]' >&2 ;;
-            esac
-            printf '  (kernel 5.10 / 6.6 dipilih setelah ini)' >&2
-        elif [ "${r%%;*}" = evox66 ]; then
-            [ "$k" = 66 ] && printf '  [source: kernel 6.6]' >&2
-        fi
+        rkey="${r%%;*}"
+        case "$rkey" in
+            evox|rros)
+                k="${ksrc[$rkey]}"
+                case "$k" in
+                    66)  printf '  [source: kernel 6.6]' >&2 ;;
+                    510) printf '  [source: kernel 5.10]' >&2 ;;
+                esac
+                printf '  (kernel 5.10 / 6.6 dipilih setelah ini)' >&2 ;;
+            evox66|rros66)
+                [ "${ksrc[${rkey%66}]}" = 66 ] && printf '  [source: kernel 6.6]' >&2 ;;
+        esac
         echo >&2
         i=$((i + 1))
     done
@@ -537,7 +548,7 @@ pick_rom() {
     echo "  ip) Ingres Parts: cek & perbarui di semua source ROM (tanpa sync penuh)" >&2
     echo "${c_in}== Kernel ==${c_0}" >&2
     echo "  kl) Build kernel LineageOS 24 A17 LTS (kernel ROM terbaru + KernelSU & fitur seperti MIX)" >&2
-    echo "  k6) Build kernel Linux 6.6 + root (untuk ROM 6.6 / EvoX 6.6, fitur seperti MIX)" >&2
+    echo "  k6) Build kernel Linux 6.6 + root (untuk ROM 6.6: EvoX 6.6 / RROS 6.6, fitur seperti MIX)" >&2
     echo "  kr) Build kernel (Melt / LineageOS 24 / Stock HyperOS / Avalon)" >&2
     echo "${c_in}== Recovery ==${c_0}" >&2
     echo "  tw) Build TWRP (Recovery Project™, twrp-12.1)" >&2
@@ -564,7 +575,7 @@ pick_rom() {
 pick_action() {
     local i=1 a n acts=("${ACTIONS[@]}")
     # EvoX: perintah tambahan cek source kernel 6.6
-    case "${1:-}" in evox|evox66) acts+=("cek66|cek source kernel 6.6 (commit di server vs GitHub + fstab)") ;; esac
+    case "${1:-}" in evox|evox66|rros|rros66) acts+=("cek66|cek source kernel 6.6 (commit di server vs GitHub + fstab)") ;; esac
     echo "${c_in}== Pilih perintah ==${c_0}" >&2
     for a in "${acts[@]}"; do
         printf '  %d) %s\n' $i "${a#*|}" >&2
@@ -699,13 +710,13 @@ fi
 
 IFS=';' read -r key name prefix fallback sname official pattern preset vdef vlist gdef glist <<<"$rom"
 
-# EvoX lewat menu: pilih kernel 5.10 (bawaan) atau 6.6 kingD2N.
+# EvoX / RROS lewat menu: pilih kernel 5.10 (bawaan) atau 6.6 kingD2N.
 # Bawaan pilihan = kernel yang sedang ada di source, supaya "build saja" tidak salah kernel.
-if [ "${interactive:-0}" = 1 ] && [ "$key" = evox ]; then
-    ksrc=$(evox_kernel)
+if [ "${interactive:-0}" = 1 ] && { [ "$key" = evox ] || [ "$key" = rros ]; }; then
+    ksrc=$(src_kernel "$key")
     case "$action" in
         ""|sync)
-            echo "${c_in}== Pilih kernel EvoX ==${c_0}  (source sekarang: ${ksrc:+kernel }${ksrc:-belum ada})" | sed 's/kernel 510/kernel 5.10/; s/kernel 66/kernel 6.6/'
+            echo "${c_in}== Pilih kernel $name ==${c_0}  (source sekarang: ${ksrc:+kernel }${ksrc:-belum ada})" | sed 's/kernel 510/kernel 5.10/; s/kernel 66/kernel 6.6/'
             echo "  1) Linux 5.10 (bawaan, stabil)"
             echo "  2) Linux 6.6 kingD2N (kernel, devicetree & modul vendor ingres)"
             d=1; [ "$ksrc" = 66 ] && d=2
@@ -728,8 +739,8 @@ if [ "${interactive:-0}" = 1 ] && [ "$key" = evox ]; then
 fi
 case " $preset " in
     *" KERNEL66=1 "*)
-        info "Kernel: Linux 6.6 kingD2N. Source EvoX dipakai bersama: sync di sini pindah ke 6.6,"
-        info "        kembali ke 5.10: EvoX → sync + build → kernel 1)."
+        info "Kernel: Linux 6.6 kingD2N. Source ${name% + kernel*} dipakai bersama: sync di sini pindah ke 6.6,"
+        info "        kembali ke 5.10: ${name% + kernel*} → sync + build → kernel 1)."
         info "        Commit source 6.6 & fstab dicek otomatis setelah sync dan sebelum build."
         info "Driver GPU: bawaan vendor V@0800.70 (V@0800.77 dicabut 11/12: tidak stabil di ROM;"
         info "        uji lagi: isi GPU_DRIVER=1 di Pengaturan tambahan)." ;;
@@ -841,7 +852,9 @@ if [ "${CATATAN:-1}" != 0 ]; then
             CATATAN_AKSI="${action:-}"
             if [ -n "$prefix" ]; then
                 dtb="$branch"
-                case " $preset " in *" KERNEL66=1 "*) dtb="evox-cnb-6.6" ;; esac   # device tree EvoX 6.6
+                case " $preset " in *" KERNEL66=1 "*)    # device tree kernel 6.6
+                    case "$key" in evox|evox66) dtb="evox-cnb-6.6" ;; rros|rros66) dtb="rros-17.0-6.6" ;; esac ;;
+                esac
                 catatan_rom "$DEV" "$dtb" "$(rom_srcdir "$key")" "$name"
             else
                 # AOSPA/PenguinOS: device tree = repo ini (folder termius/ = menu server, bukan perbaikan ROM)
