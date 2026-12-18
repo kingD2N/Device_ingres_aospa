@@ -173,9 +173,16 @@ do_sync() {
     git config --global user.email >/dev/null 2>&1 || git config --global user.email "114895723+kingD2N@users.noreply.github.com"
     git config --global color.ui >/dev/null 2>&1 || git config --global color.ui auto   # repo init tidak bertanya warna
     mkdir -p "$SRC" && cd "$SRC" || die "Tidak bisa masuk $SRC"
-    if [ ! -d .repo ]; then
+    # Launcher repo bawaan server (fork Shra1V32) memaksa cookie googlesource -> sync gagal tanpa
+    # cookie. Sama seperti skrip build ROM: init memakai git-repo resmi Gerrit; alat repo fork
+    # yang tertinggal dari percobaan lama dihapus supaya diganti.
+    if [ -d .repo/repo/.git ] && ! git -C .repo/repo config remote.origin.url 2>/dev/null | grep -q GerritCodeReview; then
+        rm -rf .repo/repo
+    fi
+    if [ ! -d .repo/repo ]; then
         info "repo init $MANIFEST_BRANCH (manifest minimal TWRP)"
-        repo init --depth=1 -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH" || die "repo init gagal"
+        repo init --repo-url=https://github.com/GerritCodeReview/git-repo.git --repo-branch=main --no-repo-verify \
+            --depth=1 -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH" || die "repo init gagal"
     fi
     for i in 1 2 3; do
         info "repo sync (percobaan $i/3)"
