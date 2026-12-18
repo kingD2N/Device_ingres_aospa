@@ -13,6 +13,7 @@
 #   bash <(curl -fsSL .../rom-menu.sh) kunci           # alat server: kunci, backup, pulihkan, disk
 #   bash <(curl -fsSL .../rom-menu.sh) twrp            # build TWRP (twrp-menu.sh: build/sync/status/stop/upload)
 #   bash <(curl -fsSL .../rom-menu.sh) ofox            # build OrangeFox (menu manifest/branch/varian/patch)
+#   bash <(curl -fsSL .../rom-menu.sh) ofox zip        # zip rilis OrangeFox dari recovery.img terakhir (tanpa build)
 #   bash <(curl -fsSL .../rom-menu.sh) kernel          # menu build kernel (kernel-menu.sh)
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-lts      # langsung build kernel LineageOS 24 A17 LTS
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-66       # langsung build kernel Linux 6.6 + root (ROM 6.6)
