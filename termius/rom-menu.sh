@@ -710,16 +710,17 @@ fi
 
 IFS=';' read -r key name prefix fallback sname official pattern preset vdef vlist gdef glist <<<"$rom"
 
-# EvoX / RROS lewat menu: pilih kernel 5.10 (bawaan) atau 6.6 kingD2N.
-# Bawaan pilihan = kernel yang sedang ada di source, supaya "build saja" tidak salah kernel.
+# EvoX / RROS lewat menu: pilih kernel 5.10 (bawaan, selalu nomor 1) atau 6.6 kingD2N.
+# "Build saja" (tanpa sync) tetap memakai kernel yang ada di source, karena kernel hanya bisa
+# diganti lewat sync.
 if [ "${interactive:-0}" = 1 ] && { [ "$key" = evox ] || [ "$key" = rros ]; }; then
     ksrc=$(src_kernel "$key")
     case "$action" in
         ""|sync)
             echo "${c_in}== Pilih kernel $name ==${c_0}  (source sekarang: ${ksrc:+kernel }${ksrc:-belum ada})" | sed 's/kernel 510/kernel 5.10/; s/kernel 66/kernel 6.6/'
-            echo "  1) Linux 5.10 (bawaan, stabil)"
+            echo "  1) Linux 5.10 (stabil)  [bawaan]"
             echo "  2) Linux 6.6 kingD2N (kernel, devicetree & modul vendor ingres)"
-            d=1; [ "$ksrc" = 66 ] && d=2
+            d=1
             read -rp "Nomor kernel [$d]: " n; n="${n:-$d}"
             case "$n" in
                 1) preset="$preset KERNEL66=0" ;;
