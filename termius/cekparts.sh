@@ -193,6 +193,39 @@ main() {
         [ -f /system_ext/etc/init/init.ingres_perf.rc ] && ok "init.ingres_perf.rc ada" || no "init.ingres_perf.rc tidak ada"
         getprop | grep 'sys.ingres.perf' | head -10 | sed 's/^/    /'
     else info "IngresPerf tidak ada di ROM ini"; fi
+
+    sec "15. Notifikasi (peringatan suhu, boros layar mati, laporan game)"
+    NP=$(echo "$DP" | grep -m1 " android.permission.POST_NOTIFICATIONS: granted=")
+    case "$NP" in
+        *granted=true*) ok "izin notifikasi diberikan" ;;
+        *granted=false*) no "izin notifikasi ditolak: semua notifikasi Ingres Parts tidak muncul" ;;
+        *) no "izin notifikasi tidak ada di daftar izin" ;;
+    esac
+    [ -n "$NP" ] && info "flag izin: $(echo "$NP" | sed -n 's/.*flags=//p')"
+    info "appops: $(c appops get $P POST_NOTIFICATION | head -1)"
+    ND=$(c dumpsys notification --noredact)
+    AS=$(echo "$ND" | grep -m1 "AppSettings: $P (")
+    if [ -z "$AS" ]; then
+        no "Ingres Parts belum terdaftar di layanan notifikasi (channel belum dibuat)"
+    else
+        info "$(echo "$AS" | sed 's/^ *//')"
+        case "$AS" in *importance=NONE*) no "notifikasi aplikasi dimatikan (Setelan > Aplikasi > Ingres Parts > Notifikasi)" ;; esac
+    fi
+    for ch in battery_alerts:peringatan-baterai game_reports:laporan-game; do
+        id=${ch%%:*}; nm=${ch#*:}
+        L=$(echo "$ND" | grep -m1 "NotificationChannel{mId='$id'")
+        imp=$(echo "$L" | sed -n 's/.*mImportance=\([0-9-]*\).*/\1/p')
+        case "$imp" in
+            "") no "channel $nm ($id) belum dibuat" ;;
+            0) no "channel $nm ($id) dimatikan pengguna" ;;
+            *) ok "channel $nm ($id) aktif, importance $imp" ;;
+        esac
+    done
+    info "notifikasi Ingres Parts yang tampil sekarang: $(echo "$ND" | grep -c "pkg=$P ")"
+    info "jangan ganggu (zen_mode, 0 = mati): $(settings get global zen_mode)"
+    info "heads-up global (1 = nyala): $(settings get global heads_up_notifications_enabled)"
+    NL=$(c logcat -d -v time -s IngresParts:V | grep -A3 -E 'Gagal (membuat channel|memberi izin|menampilkan) notifikasi' | tail -12)
+    if [ -n "$NL" ]; then warn "log notifikasi:"; echo "$NL" | sed 's/^/    /'; else ok "tidak ada kegagalan notifikasi di log"; fi
 }
 
 main > "$O" 2>&1
