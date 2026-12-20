@@ -194,7 +194,7 @@ main() {
         getprop | grep 'sys.ingres.perf' | head -10 | sed 's/^/    /'
     else info "IngresPerf tidak ada di ROM ini"; fi
 
-    sec "15. Notifikasi (peringatan suhu, boros layar mati, laporan game)"
+    sec "15. Notifikasi (peringatan suhu, boros layar mati, laporan game, pengisian)"
     NP=$(echo "$DP" | grep -m1 " android.permission.POST_NOTIFICATIONS: granted=")
     case "$NP" in
         *granted=true*) ok "izin notifikasi diberikan" ;;
@@ -221,6 +221,21 @@ main() {
             *) ok "channel $nm ($id) aktif, importance $imp" ;;
         esac
     done
+    # Notifikasi pengisian (Ingres Parts 20/12/2026 ke atas): channel dibuat saat app mulai.
+    L=$(echo "$ND" | grep -m1 "NotificationChannel{mId='charging_status'")
+    imp=$(echo "$L" | sed -n 's/.*mImportance=\([0-9-]*\).*/\1/p')
+    case "$imp" in
+        "") info "channel status-pengisian belum ada (Ingres Parts lama tanpa notifikasi pengisian)" ;;
+        0) no "channel status-pengisian (charging_status) dimatikan pengguna: notifikasi saat dicas tidak muncul" ;;
+        *) ok "channel status-pengisian (charging_status) aktif, importance $imp" ;;
+    esac
+    CN=$(grep -o 'name="charge_notif" value="[a-z]*"' /data/user_de/0/$P/shared_prefs/parts.xml 2>/dev/null | sed 's/.*value="//;s/"//')
+    info "sakelar notifikasi pengisian: ${CN:-true (bawaan)}"
+    PL=$(c dumpsys battery | grep -m1 -E 'AC powered: true|USB powered: true|Wireless powered: true')
+    if [ -n "$PL" ] && [ -n "$imp" ] && [ "$imp" != 0 ] && [ "${CN:-true}" = true ]; then
+        if echo "$ND" | grep -qE "key=[0-9]+\|$P\|100[45]\|"; then ok "sedang dicas: notifikasi pengisian / cas selesai tampil"
+        else no "sedang dicas tapi notifikasi pengisian tidak tampil"; fi
+    fi
     info "notifikasi Ingres Parts yang tampil sekarang: $(echo "$ND" | grep -c "pkg=$P ")"
     info "jangan ganggu (zen_mode, 0 = mati): $(settings get global zen_mode)"
     info "heads-up global (1 = nyala): $(settings get global heads_up_notifications_enabled)"
