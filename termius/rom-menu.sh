@@ -11,7 +11,7 @@
 #   bash <(curl -fsSL .../rom-menu.sh) evox66 cek66    # cek commit source kernel 6.6 + fstab (tanpa build)
 #   bash <(curl -fsSL .../rom-menu.sh) rros66          # RROS dengan kernel Linux 6.6 kingD2N (KERNEL66=1)
 #   bash <(curl -fsSL .../rom-menu.sh) rros66 cek66    # cek source RROS kernel 6.6 (tanpa build)
-#   bash <(curl -fsSL .../rom-menu.sh) lunarisa17      # Lunaris dengan Dolby ROM A17 (uji audio spasial, DOLBY_A17=1)
+#   bash <(curl -fsSL .../rom-menu.sh) lunarisghosuto  # Lunaris dengan Dolby Ghosuto 16 lama (DOLBY_A17=0)
 #   GAPPS=0 bash <(curl -fsSL .../rom-menu.sh) lunaris # pengaturan ditulis di depan seperti biasa
 #   bash <(curl -fsSL .../rom-menu.sh) kunci           # alat server: kunci, backup, pulihkan, disk
 #   bash <(curl -fsSL .../rom-menu.sh) twrp            # build TWRP (twrp-menu.sh: build/sync/status/stop/upload)
@@ -73,11 +73,12 @@ ROMS=(
     # Sama seperti evox66: source dan sesi RROS dipakai bersama, sync di sini pindah ke 6.6
     # (device tree rros-17.0-6.6), sync lewat RROS biasa (kernel 1) kembali ke 5.10.
     "rros66;ResurrectedRemix OS + kernel Linux 6.6 kingD2N;rros-;rros-17.0;build-rros.sh;ResurrectedRemixOS/manifest;^rr-[0-9]+\.[0-9]+$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla"
-    # Uji Dolby ROM A17 di Lunaris: source dan sesi sama dengan Lunaris. Sync di sini memakai Dolby
-    # Gurinbone sony-A17-test + DolbyUI (DOLBY_A17=1); sync lewat Lunaris biasa kembali ke Ghosuto 16.
-    "lunarisa17;Lunaris + Dolby A17 (uji audio spasial);lunaris-;lunaris-16.2;build-lunaris.sh;Lunaris-AOSP/android;^[0-9]+(\.[0-9]+)?$;DOLBY_A17=1;userdebug;user,userdebug,both;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
+    # Lunaris memakai Dolby ROM A17 (Gurinbone sony-A17-test + DolbyUI) sejak 20/12/2026. Cadangan
+    # (tidak tampil di daftar): sync di sini kembali ke Dolby Ghosuto 16 (DOLBY_A17=0), source dan
+    # sesi sama dengan Lunaris; sync lewat Lunaris biasa kembali ke Dolby A17.
+    "lunarisghosuto;Lunaris + Dolby Ghosuto 16 (lama);lunaris-;lunaris-16.2;build-lunaris.sh;Lunaris-AOSP/android;^[0-9]+(\.[0-9]+)?$;DOLBY_A17=0;userdebug;user,userdebug,both;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
 )
-ALIASES="lunaris17=lunarisa17 lunarisa=lunarisa17 lunarisdolby=lunarisa17 dolbya17=lunarisa17 evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rros6=rros66 rros6.6=rros66 rr66=rros66 rr6=rros66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
+ALIASES="lunarisa17=lunaris lunaris17=lunaris lunarisa=lunaris lunarisdolby=lunaris dolbya17=lunaris lunarisghost=lunarisghosuto ghosuto=lunarisghosuto evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rros6=rros66 rros6.6=rros66 rr66=rros66 rr6=rros66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
 BLOCKED=" alpha-17.0 evox-cnb-6.6 rros-17.0-6.6 "   # *-6.6 = device tree kernel 6.6 (dipakai lewat KERNEL66=1 / menu evox66, rros66)
 ACTIONS=(
@@ -194,7 +195,7 @@ rom_srcdir() {
     case "$1" in
         evox66) echo evox ;;        # EvoX 5.10 dan 6.6 memakai source yang sama
         rros66) echo rros ;;        # RROS 5.10 dan 6.6 memakai source yang sama
-        lunarisa17) echo lunaris ;; # Lunaris Dolby Ghosuto dan Dolby A17 memakai source yang sama
+        lunarisghosuto) echo lunaris ;; # Lunaris Dolby A17 dan Dolby Ghosuto memakai source yang sama
         penguin) echo aospa ;;      # PenguinOS dibuild dari source AOSPA
         *) echo "$1" ;;
     esac
@@ -526,7 +527,7 @@ src_dolby() {
 dolby_label() { case "$1" in a17) echo "Dolby A17" ;; ghosuto) echo "Dolby Ghosuto" ;; esac; }
 
 # ROM yang tidak tampil di daftar bernomor (tetap bisa dipakai langsung lewat namanya)
-HIDDEN=" "
+HIDDEN=" lunarisghosuto "
 
 pick_rom() {
     local i=1 j r n k vis=() rkey ldol
@@ -550,7 +551,7 @@ pick_rom() {
                 printf '  (kernel 5.10 / 6.6 dipilih setelah ini)' >&2 ;;
             evox66|rros66)
                 [ "${ksrc[${rkey%66}]}" = 66 ] && printf '  [source: kernel 6.6]' >&2 ;;
-            lunaris|lunarisa17)
+            lunaris|lunarisghosuto)
                 [ -n "$ldol" ] && printf '  [source: %s]' "$(dolby_label "$ldol")" >&2 ;;
         esac
         echo >&2
@@ -867,18 +868,18 @@ case "${action:-}" in
     ""|build) kunci_jaga ;;
 esac
 
-# Lunaris: Dolby di source (Ghosuto 16 bawaan / Dolby ROM A17 lewat DOLBY_A17=1, berlaku saat sync)
+# Lunaris: Dolby di source (Dolby ROM A17 bawaan / Ghosuto 16 lewat DOLBY_A17=0, berlaku saat sync)
 case "$key" in
-    lunaris|lunarisa17)
+    lunaris|lunarisghosuto)
         ldol=$(src_dolby lunaris)
-        want=ghosuto
-        for kv in "${opts[@]}"; do [ "$kv" = DOLBY_A17=1 ] && want=a17; done
+        want=a17
+        for kv in "${opts[@]}"; do [ "$kv" = DOLBY_A17=0 ] && want=ghosuto; done
         case "${action:-}" in
             ""|sync)
                 if [ "$want" = a17 ]; then
                     info "Dolby: sync ini memakai Dolby ROM A17 (Gurinbone sony-A17-test + DolbyUI), audio spasial stereo menyala"
                 else
-                    info "Dolby: sync ini memakai Dolby Ghosuto 16 (bawaan Lunaris). Uji Dolby A17: pilih \"Lunaris + Dolby A17\""
+                    info "Dolby: sync ini memakai Dolby Ghosuto 16 (lama, DOLBY_A17=0), audio spasial stereo mati"
                 fi
                 [ -n "$ldol" ] && info "       source sekarang: $(dolby_label "$ldol")" ;;
             build)
