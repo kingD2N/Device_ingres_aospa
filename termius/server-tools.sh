@@ -56,14 +56,15 @@ key_status() {
     echo "${c_in}== Kunci tanda tangan kingD2N ==${c_0}"
     echo "   Folder : $KEYS_DIR"
     if [ "$n" -eq 0 ]; then
-        warn "Belum ada kunci. Pulihkan dari backup dulu (pilih 2), kalau tidak build berikutnya"
-        echo "        membuat kunci BARU yang berbeda (ROM lama harus wipe data)."
+        warn "Belum ada kunci. Pulihkan dari backup dulu (pilih 2). Penjaga kunci menolak build ROM"
+        echo "        tanpa kunci (kecuali SIGN_NEW=1 = kunci BARU, pengguna wajib wipe data)."
     else
         ok "$n kunci ada (LineageOS 12, +1 verifiedboot setelah AxionOS)"
         if [ -f "$KEYS_DIR/releasekey.x509.pem" ]; then
             echo "   Pemilik : $(openssl x509 -in "$KEYS_DIR/releasekey.x509.pem" -noout -subject 2>/dev/null | sed 's/^subject= *//')"
             echo "   Sidik jari releasekey : $(fp "$KEYS_DIR/releasekey.x509.pem")"
             echo "   Sidik jari platform   : $(fp "$KEYS_DIR/platform.x509.pem")"
+            sign_rec_status
         fi
     fi
     local b
@@ -75,6 +76,23 @@ key_status() {
         done <<<"$b"
     else
         warn "Belum ada file backup di home server."
+    fi
+}
+
+# Penjaga kunci (skrip build ROM & rom-menu): sidik jari platform build terakhir di server ini.
+SIGN_REC="$HOME/.ingres-sign-fp"
+fp_full() { openssl x509 -in "$1" -noout -fingerprint -sha256 2>/dev/null | sed 's/.*=//'; }
+sign_rec_status() {
+    local old now
+    old=$(cat "$SIGN_REC" 2>/dev/null || true)
+    now=$(fp_full "$KEYS_DIR/platform.x509.pem")
+    if [ -z "$old" ]; then
+        echo "   Penjaga kunci         : belum ada catatan (dicatat saat build ROM berikutnya)"
+    elif [ "$old" = "$now" ]; then
+        ok "Penjaga kunci: kunci sama dengan build terakhir di server ini"
+    else
+        warn "Penjaga kunci: kunci BERBEDA dari build terakhir di server ini (build ditolak)."
+        echo "        Pulihkan backup yang benar (pilih 2), atau SIGN_NEW=1 kalau sengaja kunci baru."
     fi
 }
 
@@ -121,6 +139,10 @@ do_restore() {
     rm -rf "$tmp"
     chmod 700 "$KEYS_DIR"; chmod 600 "$KEYS_DIR"/* 2>/dev/null
     ok "Kunci dipulihkan: $(key_count) kunci, sidik jari releasekey $(fp "$KEYS_DIR/releasekey.x509.pem")"
+    # Pemulihan disengaja: penjaga kunci memakai kunci ini sebagai acuan build berikutnya.
+    local pf
+    pf=$(fp_full "$KEYS_DIR/platform.x509.pem")
+    [ -n "$pf" ] && echo "$pf" > "$SIGN_REC" && info "Penjaga kunci: acuan sidik jari diperbarui ke kunci yang dipulihkan"
 }
 
 # Cek tanda tangan zip ROM hasil build: cocokkan otacert dengan releasekey di ~/.ingres-keys

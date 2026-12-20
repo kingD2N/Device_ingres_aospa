@@ -786,7 +786,7 @@ if [ "${interactive:-0}" = 1 ] && { [ -z "$action" ] || [ "$action" = build ]; }
     nk=$(find "$HOME/.ingres-keys" -maxdepth 1 -name '*.pk8' 2>/dev/null | wc -l)
     echo "  1) kingD2N (kunci LineageOS, ~/.ingres-keys)  [bawaan]"
     echo "  2) kunci bawaan ROM (SIGN=0)"
-    [ "$nk" -gt 0 ] || echo "${c_wr}[!!]${c_0} Kunci belum ada di server: pulihkan dulu lewat menu k, atau build ini membuat kunci BARU."
+    [ "$nk" -gt 0 ] || echo "${c_wr}[!!]${c_0} Kunci belum ada di server: pulihkan dulu lewat menu k. Tanpa kunci, penjaga kunci menolak build (kecuali SIGN_NEW=1)."
     read -rp "Nomor tanda tangan [1]: " n
     case "${n:-1}" in
         1) ;;
@@ -809,6 +809,45 @@ for kv in $preset $chosen $extra; do
     [[ "$kv" == *=~/* ]] && kv="${kv%%=*}=$HOME/${kv#*=~/}"
     opts+=("$kv")
 done
+
+# ---------------------------------------------- penjaga kunci tanda tangan
+# Semua ROM ingres ditandatangani kunci yang sama (~/.ingres-keys) supaya update bisa di-dirty
+# flash. Build dengan kunci lain (folder kunci kosong di server baru, atau kunci berganti) membuat
+# HP bootloop bila di-dirty flash. Skrip build ROM juga menjaga ini (sign_guard, sebelum sync);
+# di sini dicek lebih dulu supaya langsung terlihat. SIGN=0 / SIGN_NEW=1 = tidak dijaga.
+kunci_jaga() {
+    local kdir="$HOME/.ingres-keys" rec="$HOME/.ingres-sign-fp" kv k miss="" fp old
+    for kv in "${opts[@]}"; do
+        case "$kv" in
+            SIGN=0|SIGN_NEW=1) return 0 ;;
+            KEYS_DIR=?*) kdir="${kv#KEYS_DIR=}" ;;
+        esac
+    done
+    for k in releasekey platform shared media networkstack; do
+        { [ -s "$kdir/$k.pk8" ] && [ -s "$kdir/$k.x509.pem" ]; } || miss="$miss $k"
+    done
+    if [ -n "$miss" ]; then
+        echo "${c_er}[GAGAL]${c_0} Penjaga kunci: kunci tanda tangan tidak ada di $kdir (hilang:$miss)." >&2
+        echo "   Build dengan kunci baru TIDAK bisa di-dirty flash di atas build lama (bootloop)." >&2
+        echo "   Pulihkan folder kunci dari backup lewat menu k, lalu ulangi." >&2
+        echo "   Sengaja kunci baru (pengguna wajib clean flash): isi SIGN_NEW=1 di Pengaturan tambahan." >&2
+        exit 1
+    fi
+    fp=$(openssl x509 -in "$kdir/platform.x509.pem" -noout -fingerprint -sha256 2>/dev/null | sed 's/.*=//')
+    [ -n "$fp" ] || fp=$(sha256sum "$kdir/platform.x509.pem" 2>/dev/null | cut -d' ' -f1)
+    old=$(cat "$rec" 2>/dev/null || true)
+    if [ -n "$old" ] && [ -n "$fp" ] && [ "$old" != "$fp" ]; then
+        echo "${c_er}[GAGAL]${c_0} Penjaga kunci: kunci platform di $kdir BERBEDA dari build sebelumnya di server ini." >&2
+        echo "   sebelumnya: $old" >&2
+        echo "   sekarang  : $fp" >&2
+        echo "   Pulihkan kunci yang benar (menu k), atau isi SIGN_NEW=1 di Pengaturan tambahan kalau sengaja ganti kunci." >&2
+        exit 1
+    fi
+    echo "${c_ok}[OK]${c_0} Penjaga kunci: kunci tanda tangan kingD2N ada (platform ${fp:0:23}...)${old:+, sama dengan build sebelumnya}"
+}
+case "${action:-}" in
+    ""|build) kunci_jaga ;;
+esac
 
 # ---------------------------------------------- pilih versi ROM otomatis
 if [ -n "$prefix" ]; then
