@@ -21,32 +21,37 @@ if [ "$1" != jalan ]; then
     exit 0
 fi
 
+# settings/cmd dari proses latar harus lewat cat (keluaran ke /sdcard ditolak system_server).
+g() { settings get global "$1" </dev/null 2>&1 | cat; }
+
 note() { cmd notification post -t "Cek internet" netcek "$1" >/dev/null 2>&1; }
 
 nets() {
     # Jaringan tersambung: WIFI/CELLULAR, ditandai * bila jaringan utama.
     dumpsys connectivity 2>/dev/null | cat | awk '
-        /^  Active default network:/ { def = $4 }
-        /^    NetworkAgentInfo\{/ {
+        /Active default network:/ && def == "" { def = $NF }
+        /^ *NetworkAgentInfo *\{ *network *\{/ {
             id = ""; t = ""
-            if (match($0, /network\{[0-9]+\}/)) id = substr($0, RSTART + 8, RLENGTH - 9)
+            if (match($0, /network *\{[0-9]+\}/)) { id = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", id) }
             if ($0 ~ /Transports: WIFI/) t = "WIFI"
             else if ($0 ~ /Transports: CELLULAR/) t = "DATA"
             else if ($0 ~ /Transports: VPN/) t = "VPN"
-            if (t != "" && $0 ~ /CONNECTED/) printf "%s%s(%s) ", t, (id == def ? "*" : ""), id
+            if (t != "" && !(id in seen)) { seen[id] = 1; printf "%s%s(%s) ", t, (id == def ? "*" : ""), id }
         }'
 }
 
 {
     echo "netcek $(date) | $(getprop ro.build.display.id)"
-    echo "mobile_data_always_on=$(settings get global mobile_data_always_on) network_avoid_bad_wifi=$(settings get global network_avoid_bad_wifi) mobile_data=$(settings get global mobile_data)"
+    echo "mobile_data_always_on=$(g mobile_data_always_on) network_avoid_bad_wifi=$(g network_avoid_bad_wifi) mobile_data=$(g mobile_data)"
+    echo "--- contoh baris jaringan (untuk cek format)"
+    dumpsys connectivity 2>/dev/null | cat | grep -E "Active default network|NetworkAgentInfo *\\{ *network" | head -n 4 | cut -c1-220
     echo "--- tiap 2 detik (* = jaringan utama)"
     i=0
     while [ $i -lt 40 ]; do
         [ $i = 9 ] && note "Sekarang MATIKAN Wi-Fi"
         [ $i = 24 ] && note "Sekarang NYALAKAN Wi-Fi lagi"
         p=$(ping -c 1 -W 1 1.1.1.1 2>/dev/null | grep -o 'time=[0-9.]* ms')
-        echo "$(date +%T) wifi=$(settings get global wifi_on) jaringan: $(nets) ping: ${p:-GAGAL}"
+        echo "$(date +%T) wifi=$(g wifi_on) jaringan: $(nets) ping: ${p:-GAGAL}"
         i=$((i + 1))
         sleep 1
     done
