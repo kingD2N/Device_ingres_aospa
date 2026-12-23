@@ -4,8 +4,9 @@
 # Mencatat node charger tiap 2 detik selama 90 detik. Satu-satunya yang ditulis: FCC 0 sekali lagi
 # saat baterai terisi lagi (sama dengan yang dilakukan Ingres Parts), untuk melihat apakah itu
 # menghentikan pengisian.
-# Pakai: colok charger, buka game, nyalakan Bypass cas di Game Toolbox, jalankan di MT Manager
-# setelah su, lalu kembali ke game. Hasil: /sdcard/Download/bypasscek2.txt
+# Pakai: matikan dulu "hanya saat game" di Ingres Parts > Baterai > Bypass charging (supaya bypass
+# tidak dilepas saat pindah aplikasi), nyalakan Bypass, colok charger, jalankan di MT Manager setelah
+# su. Jangan cabut charger sampai notifikasi "Selesai". Hasil: /sdcard/Download/bypasscek2.txt
 
 OUT=/sdcard/Download/bypasscek2.txt
 B=/sys/class/power_supply/battery
@@ -19,12 +20,12 @@ fi
 
 if [ "$1" != jalan ]; then
     nohup sh "$0" jalan >/dev/null 2>&1 &
-    echo "Mulai 90 detik. Kembali ke game sekarang (charger tetap dicolok)."
+    echo "Mulai sekitar 100 detik. Charger jangan dicabut, tunggu notifikasi Selesai."
     echo "Hasil: $OUT"
     exit 0
 fi
 
-r() { cat "$1" 2>/dev/null | head -c 80 | tr '\n' ' '; }
+r() { cat "$1" 2>/dev/null | tr -d '\0' | head -c 80 | tr '\n' ' '; }
 
 {
     echo "bypasscek2 $(date) | kernel $(uname -r)"
@@ -35,6 +36,7 @@ r() { cat "$1" 2>/dev/null | head -c 80 | tr '\n' ' '; }
     echo "--- node qcom-battery (nilai pendek)"
     for f in $Q/*; do
         [ -f "$f" ] && [ -r "$f" ] || continue
+        case "${f##*/}" in verify_digest|batt_sn|wls_*|wireless_*|pen_*|tx_*|rx_*) continue ;; esac
         echo "${f##*/} = $(r "$f")"
     done
     echo
@@ -64,7 +66,11 @@ r() { cat "$1" 2>/dev/null | head -c 80 | tr '\n' ' '; }
     echo
     echo "--- log Ingres Parts"
     logcat -d -b main,system | grep 'IngresParts' | tail -n 60
+    echo "--- ucsi"
+    cat "/sys/class/power_supply/ucsi-source-psy-soc:qcom,pmic_glink:qcom,ucsi1/current_now" 2>/dev/null
     echo
     echo "--- log kernel charger"
     dmesg 2>/dev/null | grep -i -E 'fcc|charge_pump|cp_|pps|ln8000|bq25|smb|batt' | tail -n 60
 } > "$OUT" 2>&1
+echo "SELESAI $(date +%T)" >> "$OUT"
+cmd notification post -t "Cek bypass" bypasscek "Selesai. Kirim Download/bypasscek2.txt" >/dev/null 2>&1
