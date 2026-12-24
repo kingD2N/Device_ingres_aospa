@@ -14,7 +14,9 @@ OUT=/sdcard/Download/jdspcek.txt
     if [ -n "$apk" ]; then
         ls -l "$apk"
         # Versi dengan perbaikan notifikasi JamesDSP memuat teks ini di kodenya.
-        n=$(unzip -p "$apk" 'classes*.dex' 2>/dev/null | grep -c "Notifikasi tetap JamesDSP disembunyikan")
+        UZ=unzip; command -v unzip >/dev/null 2>&1 || UZ="/data/adb/ksu/bin/busybox unzip"
+        n=$($UZ -p "$apk" 'classes*.dex' 2>/dev/null | grep -c "Notifikasi tetap JamesDSP disembunyikan")
+        [ "${n:-0}" = 0 ] && n=$(grep -c "Notifikasi tetap JamesDSP disembunyikan" "$apk" 2>/dev/null)
         echo "kode sembunyikan notifikasi JamesDSP ada: $n (0 = ROM belum memuat perbaikan)"
     fi
     dumpsys package org.ingres.parts 2>/dev/null | cat | grep -E "STATUS_BAR_SERVICE|lastUpdateTime|versionName" | head -n 5
