@@ -30,7 +30,6 @@ ROMS=(
     "rros|ResurrectedRemix OS|build.log"
     "derpfest|DerpFest|build-derpfest.log"
     "clover|The Clover Project|build-clover.log"
-    "yaap|YAAP|build-yaap.log"
     "voltage|VoltageOS|build-voltage.log"
     "mist|Mist OS|build-mist.log"
     "lmodroid|LMODroid|build-lmodroid.log"

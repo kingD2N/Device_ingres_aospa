@@ -41,7 +41,6 @@ ROM_DIRS=(
     "rros|hasil-rros|ResurrectedRemix OS"
     "derpfest|hasil-derpfest|DerpFest"
     "clover|hasil-clover|The Clover Project"
-    "yaap|hasil-yaap|YAAP"
     "voltage|hasil-voltage|VoltageOS"
     "mist|hasil-mist|Mist OS"
     "lmodroid|hasil-lmodroid|LMODroid"

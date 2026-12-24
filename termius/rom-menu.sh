@@ -75,7 +75,6 @@ ROMS=(
     # (device tree rros-17.0-6.6), sync lewat RROS biasa (kernel 1) kembali ke 5.10.
     "rros66;ResurrectedRemix OS + kernel Linux 6.6 kingD2N;rros-;rros-17.0;build-rros.sh;ResurrectedRemixOS/manifest;^rr-[0-9]+\.[0-9]+$;KERNEL66=1;user;user,userdebug;1;1=GApps,0=Vanilla"
     # ROM tambahan 24/12/2026 (device tree dari basis crdroid-17.0, belum pernah dibuild)
-    "yaap;YAAP;yaap-;yaap-17;build-yaap.sh;yaap/manifest;^(sixteen|seventeen|eighteen|nineteen|twenty)$;;user;user,userdebug;1;1=GApps,0=Vanilla"
     "voltage;VoltageOS;voltage-;voltage-17;build-voltage.sh;VoltageOS/manifest;^[0-9]+(\.[0-9]+)?$;;user;user,userdebug;;=Vanilla saja (VoltageOS tanpa GApps)"
     "mist;Mist OS;mist-;mist-17.0;build-mist.sh;Project-Mist-OS/manifest;^[0-9]+\.[0-9]+$;;user;user,userdebug;1;1=GApps,0=Vanilla"
     "lmodroid;LMODroid;lmodroid-;lmodroid-17;build-lmodroid.sh;;;;user;user,userdebug;;=Vanilla saja (LMODroid tanpa GApps)"
@@ -86,7 +85,7 @@ ROMS=(
     "lunarisdolby;Lunaris + Dolby A17;lunaris-;lunaris-16.2;build-lunaris.sh;Lunaris-AOSP/android;^[0-9]+(\.[0-9]+)?$;DOLBY=1;userdebug;user,userdebug,both;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
     "lunarisghosuto;Lunaris + Dolby Ghosuto 16 (lama);lunaris-;lunaris-16.2;build-lunaris.sh;Lunaris-AOSP/android;^[0-9]+(\.[0-9]+)?$;DOLBY=1 DOLBY_A17=0;userdebug;user,userdebug,both;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
 )
-ALIASES="lunarisa17=lunarisdolby lunaris17=lunarisdolby lunarisa=lunarisdolby dolbya17=lunarisdolby lunarisjdsp=lunaris jamesdsp=lunaris lunarisghost=lunarisghosuto ghosuto=lunarisghosuto evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rros6=rros66 rros6.6=rros66 rr66=rros66 rr6=rros66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24 yaapos=yaap voltageos=voltage vos=voltage mistos=mist lmo=lmodroid superioros=superior"
+ALIASES="lunarisa17=lunarisdolby lunaris17=lunarisdolby lunarisa=lunarisdolby dolbya17=lunarisdolby lunarisjdsp=lunaris jamesdsp=lunaris lunarisghost=lunarisghosuto ghosuto=lunarisghosuto evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rros6=rros66 rros6.6=rros66 rr66=rros66 rr6=rros66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24 voltageos=voltage vos=voltage mistos=mist lmo=lmodroid superioros=superior"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
 BLOCKED=" alpha-17.0 evox-cnb-6.6 rros-17.0-6.6 "   # *-6.6 = device tree kernel 6.6 (dipakai lewat KERNEL66=1 / menu evox66, rros66)
 ACTIONS=(
