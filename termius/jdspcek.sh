@@ -29,6 +29,12 @@ OUT=/sdcard/Download/jdspcek.txt
 
     echo "--- log Ingres Parts tentang JamesDSP"
     logcat -d -s IngresParts 2>/dev/null | cat | grep -i "jamesdsp" | tail -n 15
+    echo "--- semua log Ingres Parts (60 baris terakhir)"
+    logcat -d -s IngresParts 2>/dev/null | cat | tail -n 60 | cut -c1-300
+    echo "--- crash / error terkait org.ingres.parts"
+    logcat -d -b crash,main 2>/dev/null | cat | grep -iE "org\.ingres\.parts|NotificationManager.*ingres|ingres.*SecurityException" | tail -n 20 | cut -c1-300
+    echo "--- uid JamesDSP"
+    dumpsys package james.dsp 2>/dev/null | cat | grep -m 2 -E "userId=|appId="
 
     echo "SELESAI"
 } > "$OUT" 2>&1
