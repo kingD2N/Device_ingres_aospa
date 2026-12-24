@@ -1,2 +1,5 @@
 # Xiaomi
 ro.product.mod_device=ingres_global
+
+# Ingres Parts: mesin animasi layar mati PenguinOS mengenal 7 gaya pertama
+sys.ingres.parts.screen_off_styles=7
