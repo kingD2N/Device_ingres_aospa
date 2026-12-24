@@ -45,6 +45,17 @@ ok()   { echo "${c_ok}[OK]${c_0} $*"; }
 info() { echo "${c_in}[..]${c_0} $*"; }
 warn() { echo "${c_wr}[!!]${c_0} $*"; }
 err()  { echo "${c_er}[GAGAL]${c_0} $*" >&2; }
+
+# repo: /usr/bin/repo di server versi lama dan tidak bisa diperbarui (bukan milik akun ini), jadi
+# muncul "A new version of repo ... The launcher is not writable". Pakai launcher terbaru dari
+# .repo/repo/repo (disalin ke ~/bin/repo); bila belum ada, repo bawaan server.
+repo() {
+    local l="$HOME/bin/repo" n="./.repo/repo/repo"
+    if [ -f "$n" ] && ! cmp -s "$n" "$l" 2>/dev/null; then
+        mkdir -p "$HOME/bin" && cp -f "$n" "$l" && chmod +x "$l"
+    fi
+    if [ -x "$l" ]; then "$l" "$@"; else command repo "$@"; fi
+}
 die()  { err "$*"; exit 1; }
 STRIP='s/\x1b\[[0-9;?]*[a-zA-Z]//g'
 
