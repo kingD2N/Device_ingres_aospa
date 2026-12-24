@@ -15,7 +15,7 @@
 #   ... twrp-menu.sh stop      # hentikan build
 #   ... twrp-menu.sh bersih    # hapus source TWRP (hemat disk)
 #
-# Pengaturan (tulis di depan perintah): MANIFEST_BRANCH=twrp-12.1  TREE_BRANCH=main  GOFILE=0  JOBS=16
+# Pengaturan (tulis di depan perintah): MANIFEST_BRANCH=twrp-12.1  TREE_BRANCH=main  GOFILE=0
 # Build jalan di sesi byobu 'twrp' (aman kalau Termius ditutup), log ~/build-twrp.log,
 # hasil di ~/hasil-twrp/<tanggal>/ lalu diupload ke GoFile.
 
@@ -197,7 +197,7 @@ do_sync() {
     fi
     for i in 1 2 3; do
         info "repo sync (percobaan $i/3)"
-        repo sync -c --no-clone-bundle --no-tags --force-sync -j"$JOBS" && { ok "Sync selesai"; return 0; }
+        repo sync -c --no-clone-bundle --no-tags --force-sync ${JOBS:+-j"$JOBS"} && { ok "Sync selesai"; return 0; }
         warn "repo sync gagal, coba lagi"
         sleep 20
     done
@@ -207,8 +207,9 @@ do_sync() {
 run_inside() {
     local t0 out stamp dir rc img
     t0=$(date +%s)
-    JOBS="${JOBS:-$(nproc --all)}"
-    echo "=== Build TWRP ingres mulai $(date '+%d %b %Y %H:%M') | $MANIFEST_BRANCH | tree $TREE_BRANCH | -j$JOBS ==="
+    # Jumlah job tidak dibatasi (permintaan pemilik server); JOBS=<angka> hanya bila diisi sendiri.
+    JOBS="${JOBS:-}"
+    echo "=== Build TWRP ingres mulai $(date '+%d %b %Y %H:%M') | $MANIFEST_BRANCH | tree $TREE_BRANCH | job ${JOBS:-otomatis} ==="
     df -h "$HOME" | tail -n 1
     if [ "${RESYNC:-0}" = 1 ] || [ ! -f "$SRC/build/envsetup.sh" ]; then
         do_sync
@@ -265,7 +266,7 @@ run_inside() {
     source build/envsetup.sh >/dev/null
     export ALLOW_MISSING_DEPENDENCIES=true LC_ALL=C
     lunch "$PRODUCT-eng" || die "lunch $PRODUCT-eng gagal"
-    mka adbd recoveryimage -j"$JOBS"
+    mka adbd recoveryimage ${JOBS:+-j"$JOBS"}
     rc=$?
     set -u
     out="out/target/product/ingres"
