@@ -25,7 +25,13 @@ OUT=/sdcard/Download/jdspcek.txt
     grep -h "jdsp_notif_hidden" /data/user/0/org.ingres.parts/shared_prefs/*.xml /data/user_de/0/org.ingres.parts/shared_prefs/*.xml 2>/dev/null || echo "(belum ada)"
 
     echo "--- kanal notifikasi JamesDSP"
-    dumpsys notification 2>/dev/null | cat | grep -E "NotificationChannel\{.*mId='service_status'" | head -n 3 | cut -c1-400
+    dumpsys notification 2>/dev/null | cat | grep -E "NotificationChannel\{.*mId='service_status'" | head -n 2 | cut -c1-1500
+    echo "--- preferensi notifikasi paket JamesDSP (fixedImportance = kunci sistem)"
+    dumpsys notification 2>/dev/null | cat | grep -iE "AppSettings: james\.dsp|pkg=james\.dsp.*(importance|fixed)|james\.dsp.*fixedImportance" | head -n 4 | cut -c1-600
+    echo "--- izin notifikasi JamesDSP (SYSTEM_FIXED = dikunci sistem)"
+    dumpsys package james.dsp 2>/dev/null | cat | grep -m 3 "POST_NOTIFICATIONS"
+    echo "--- tanda tangan JamesDSP vs platform"
+    dumpsys package james.dsp 2>/dev/null | cat | grep -m 2 -E "signatures=|codePath="
 
     echo "--- log Ingres Parts tentang JamesDSP"
     logcat -d -s IngresParts 2>/dev/null | cat | grep -i "jamesdsp" | tail -n 15
