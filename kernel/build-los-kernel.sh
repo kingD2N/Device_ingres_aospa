@@ -186,6 +186,40 @@ modpath() { printf '%s\n' "${ALL[@]}" | grep -m1 "/$1\$" || true; }
 mapfile -t FIRST < <(readlist "$KSRC/modules.list.msm.waipio")
 mapfile -t SECOND < <(readlist "$HERE/modules.list.second_stage")
 mapfile -t EXCL < <(readlist "$HERE/modules.list.vendor_dlkm")
+# Khusus ingres (tombol bahu dan LED), di LineageOS ditambahkan oleh BoardConfig.mk ingres.
+EXCL+=(xm_gamekey.ko leds-aw22xxx.ko)
+
+# AOSPA hanya memasang modul yang tertulis di modules.load, sedangkan LineageOS memasang semuanya.
+# Modul yang dibutuhkan modul lain (mis. wsa881x_dlkm untuk machine_dlkm = kartu suara) karena itu
+# harus ikut ditulis; kalau tidak, modul pemakainya gagal dimuat.
+# missing_deps "<modul yang dimuat>" "<modul yang sudah tersedia>" -> nama .ko yang kurang
+missing_deps() {
+    python3 - "$1" "$2" "${ALL[@]}" <<'PY'
+import os, re, sys
+norm = lambda x: re.sub(r"\.ko$", "", os.path.basename(x)).replace("-", "_")
+files = {norm(f): f for f in sys.argv[3:]}
+load, have = [norm(x) for x in sys.argv[1].split()], {norm(x) for x in sys.argv[2].split()}
+def deps(m):
+    if m not in files:
+        return []
+    f = re.search(rb"\0depends=([^\0]*)\0", b"\0" + open(files[m], "rb").read())
+    return [norm(x) for x in f.group(1).decode().split(",") if x] if f else []
+seen, out = set(load), []
+while load:
+    for d in deps(load.pop(0)):
+        if d not in seen:
+            seen.add(d)
+            load.append(d)
+            if d not in have and d in files:
+                out.append(os.path.basename(files[d]))
+print("\n".join(out))
+PY
+}
+mapfile -t DEP1 < <(missing_deps "${FIRST[*]}" "${FIRST[*]}" | sed '/^$/d')
+FIRST+=("${DEP1[@]}")
+mapfile -t DEP2 < <(missing_deps "${SECOND[*]} ${EXCL[*]}" "${FIRST[*]} ${SECOND[*]} ${EXCL[*]}" | sed '/^$/d')
+EXCL=("${DEP2[@]}" "${EXCL[@]}")
+[ $(( ${#DEP1[@]} + ${#DEP2[@]} )) -eq 0 ] || log "Modul yang dibutuhkan modul lain ikut dipasang: ${DEP1[*]} ${DEP2[*]}"
 
 for m in "${FIRST[@]}" "${SECOND[@]}" "${EXCL[@]}"; do
     [ -n "$(modpath "$m")" ] || die "$m ada di daftar modul tapi tidak ter-build"
