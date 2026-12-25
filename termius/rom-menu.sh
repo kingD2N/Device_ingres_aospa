@@ -14,6 +14,7 @@
 #   bash <(curl -fsSL .../rom-menu.sh) lunarisdolby    # Lunaris dengan Dolby A17 (DOLBY=1); bawaan Lunaris: JamesDSP
 #   bash <(curl -fsSL .../rom-menu.sh) lunarisghosuto  # Lunaris dengan Dolby Ghosuto 16 lama (DOLBY=1 DOLBY_A17=0)
 #   GAPPS=0 bash <(curl -fsSL .../rom-menu.sh) lunaris # pengaturan ditulis di depan seperti biasa
+#   (sync/build ditolak kalau ROM lain masih di-build: server mengizinkan satu build per akun)
 #   bash <(curl -fsSL .../rom-menu.sh) kunci           # alat server: kunci, backup, pulihkan, disk
 #   bash <(curl -fsSL .../rom-menu.sh) twrp            # build TWRP (twrp-menu.sh: build/sync/status/stop/upload)
 #   bash <(curl -fsSL .../rom-menu.sh) ofox            # build OrangeFox (menu manifest/branch/varian/patch)
@@ -830,8 +831,18 @@ elif [ "${interactive:-0}" = 1 ] && [ "$action" = sync ]; then
     read -rp "> " extra
 fi
 
+# Pengaturan yang ditulis di depan perintah (mis. GAPPS=0 bash <(curl ...) lunaris). Harus ikut
+# diteruskan sendiri: sesi tmux yang baru tidak mewarisi environment terminal ini.
+depan=""
+for v in GAPPS VARIANT SIGN SIGN_NEW KEYS_DIR KEYS_BARU DECRYPT GOFILE KERNEL KERNEL_LTS KERNEL66 \
+         GPU_DRIVER DOLBY DOLBY_A17 SPATIAL DAX_STOCK DV_TMAX GBOARD_STOCK APP_DPI SB_ROWS \
+         AOD_FADE_MS PIXEL_LAUNCHER RECENTS_SCREENSHOT GOOGLE_INSTALLER GAMESPACE GAME_DASHBOARD \
+         INSTALLER_BLUR GLIMPSE SRC SKIP_DISK_CHECK; do
+    [ -n "${!v:-}" ] && depan="$depan $v=${!v}"
+done
+
 opts=()
-for kv in $preset $chosen $extra; do
+for kv in $depan $preset $chosen $extra; do
     [[ "$kv" =~ ^[A-Z_][A-Z0-9_]*=[A-Za-z0-9_./~:-]*$ ]] || die "Pengaturan '$kv' tidak valid (tulis seperti GAPPS=0)"
     [[ "$kv" == *=~/* ]] && kv="${kv%%=*}=$HOME/${kv#*=~/}"
     opts+=("$kv")
@@ -984,7 +995,7 @@ for kv in "${opts[@]+"${opts[@]}"}"; do
     case "$kv" in
         SIGN=0) sign_on=0 ;;
         KEYS_DIR=*) kdir="${kv#KEYS_DIR=}" ;;
-        KEYS_BARU=1) keys_baru=1 ;;
+        KEYS_BARU=1|SIGN_NEW=1) keys_baru=1 ;;
     esac
 done
 if [ "$sign_on" = 1 ] && { [ -z "$action" ] || [ "$action" = build ]; } \
@@ -1004,6 +1015,36 @@ if [ "$sign_on" = 1 ] && { [ -z "$action" ] || [ "$action" = build ]; } \
 fi
 
 script="$HOME/$sname"
+
+# ---------------------------------------------- satu build per akun (aturan server)
+# Skrip build ROM/recovery yang sedang jalan di akun ini, satu nama per baris. Sesi yang tinggal
+# menampilkan "Selesai. Tekan Enter untuk menutup." tidak ikut terhitung.
+build_jalan() {
+    local p a
+    for p in $(pgrep -u "$(id -u)" -f '^bash [^ ]*build[-_][A-Za-z0-9_-]+\.sh( |$)' 2>/dev/null); do
+        a=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null) || continue
+        case "$a" in *build-status.sh*|*".sh status"*|*".sh upload"*|"") continue ;; esac
+        a=${a#bash }; a=${a%% *}
+        echo "${a##*/}"
+    done | sort -u
+}
+case "${action:-}" in
+    ""|build|sync)
+        # ROM yang sama di luar byobu ditangani di bawah (bisa lihat layar / hentikan).
+        if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ]; then lain=$(build_jalan | grep -vxF "$sname")
+        else lain=$(build_jalan); fi
+        if [ -n "$lain" ]; then
+            echo "${c_wr}[!!]${c_0} Masih ada build/sync yang jalan di akun ini: $(echo $lain)"
+            echo "       Server hanya mengizinkan satu build per akun. Tunggu selesai, atau lihat layarnya: menu l"
+            if [ "${interactive:-0}" = 1 ] && [ "${MENU_DRY:-0}" != 1 ]; then
+                read -rp "Ketik LANJUT hanya kalau yakin build itu sudah tidak jalan, Enter untuk batal: " a
+                [ "$a" = LANJUT ] || die "Dibatalkan, build yang berjalan tidak diganggu."
+            else
+                die "$name tidak dimulai, build yang berjalan tidak diganggu."
+            fi
+        fi ;;
+esac
+
 echo "${c_in}[..]${c_0} Unduh script terbaru: $name"
 curl -fsSL -o "$script.new" "$(raw_segar "$RAW/$path")" || die "Gagal unduh $RAW/$path"
 bash -n "$script.new" || die "Script yang diunduh rusak, coba lagi"
