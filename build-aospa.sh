@@ -330,22 +330,58 @@ reset_patch_files() {
         fi
     done < <(sed -n 's#^diff --git a/\(.*\) b/.*#\1#p' "$patch")
 }
+# Argumen kelima dan seterusnya diteruskan ke git apply (mis. --exclude).
 apply_tree_patch() {
     local dir="$1" patch="$2" marker="$3" name="$4"
+    shift 4
     [ -f "$patch" ] && [ -f "$dir/$marker" ] || return 0
-    git -C "$dir" apply --check -R "$patch" 2>/dev/null && return 0   # sudah terpasang
-    if ! git -C "$dir" apply "$patch" 2>/dev/null; then
+    git -C "$dir" apply --check -R "$@" "$patch" 2>/dev/null && return 0   # sudah terpasang
+    if ! git -C "$dir" apply "$@" "$patch" 2>/dev/null; then
         reset_patch_files "$dir" "$patch"
-        git -C "$dir" apply "$patch" 2>/dev/null || {
+        git -C "$dir" apply "$@" "$patch" 2>/dev/null || {
             err "Tambalan $name tidak cocok lagi (source ROM berubah), dilewati"
             return 0
         }
     fi
     info "Tambalan: $name"
 }
+# Entri menu Tampilan > "Refresh rate per aplikasi". Isi menu ini berbeda di tiap ROM, jadi entrinya
+# disisipkan setelah pengaturan refresh rate bawaan ROM (dicari lewat namanya, bukan nomor baris).
+SET_PERAPP_XML="res/xml/display_settings.xml"
+add_per_app_refresh_entry() {
+    python3 - "packages/apps/Settings/$SET_PERAPP_XML" <<'PY'
+import re, sys
+import xml.dom.minidom as dom
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+if "display.PerAppRefreshRateFragment" in s:
+    sys.exit(0)
+polos = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group()), s, flags=re.S)
+posisi = None
+for key in ("refresh_rate", "peak_refresh_rate"):
+    m = re.search(r'<[\w.]+[^<>]*android:key="%s"[^<>]*/>[ \t]*\n' % key, polos)
+    if m:
+        posisi = m.end()
+        break
+if posisi is None:
+    akhir = polos.rfind("    </PreferenceCategory>")
+    if akhir < 0:
+        sys.exit("menu Tampilan tidak dikenali")
+    posisi = akhir
+s = s[:posisi] + """
+        <Preference
+            android:key="per_app_refresh_rate"
+            android:title="@string/per_app_refresh_rate_title"
+            android:summary="@string/per_app_refresh_rate_entry_summary"
+            android:fragment="com.android.settings.display.PerAppRefreshRateFragment"/>
+""" + s[posisi:]
+dom.parseString(s.encode("utf-8"))
+open(p, "w", encoding="utf-8").write(s)
+PY
+}
 fix_per_app_refresh_rate() {
     [ -f "$SET_PERAPP_PATCH" ] && [ -f packages/apps/Settings/res/xml/display_settings.xml ] || return 0
-    if ! git -C packages/apps/Settings apply --check -R "$SET_PERAPP_PATCH" 2>/dev/null \
+    if ! grep -qs 'display.PerAppRefreshRateFragment' "packages/apps/Settings/$SET_PERAPP_XML" \
         && grep -rqsiE 'key="[a-z_]*(per_app_refresh|app_refresh_rate|screen_refresh_rate)[a-z_]*"' \
             packages/apps/Settings/res/xml 2>/dev/null; then
         info "FPS per aplikasi: ROM ini sudah punya sendiri, tambalan dilewati"
@@ -354,15 +390,21 @@ fix_per_app_refresh_rate() {
     apply_tree_patch frameworks/base "$FW_PERAPP_PATCH" \
         services/core/java/com/android/server/wm/RefreshRatePolicy.java \
         "refresh rate per aplikasi (framework)"
-    apply_tree_patch packages/apps/Settings "$SET_PERAPP_PATCH" \
-        res/xml/display_settings.xml "refresh rate per aplikasi (Settings)"
+    apply_tree_patch packages/apps/Settings "$SET_PERAPP_PATCH" "$SET_PERAPP_XML" \
+        "refresh rate per aplikasi (Settings)" --exclude="$SET_PERAPP_XML"
+    [ -f packages/apps/Settings/src/com/android/settings/display/PerAppRefreshRateFragment.java ] || return 0
+    if ! add_per_app_refresh_entry; then
+        reset_patch_files packages/apps/Settings "$SET_PERAPP_PATCH"
+        err "Menu Tampilan ROM ini tidak dikenali, refresh rate per aplikasi dilewati (ROM tetap bisa di-build)"
+    fi
 }
 unpatch_per_app_refresh_rate() {
     if [ -f "$FW_PERAPP_PATCH" ] && git -C frameworks/base apply --check -R "$FW_PERAPP_PATCH" 2>/dev/null; then
         git -C frameworks/base apply -R "$FW_PERAPP_PATCH" || true
     fi
-    if [ -f "$SET_PERAPP_PATCH" ] && git -C packages/apps/Settings apply --check -R "$SET_PERAPP_PATCH" 2>/dev/null; then
-        git -C packages/apps/Settings apply -R "$SET_PERAPP_PATCH" || true
+    if [ -f "$SET_PERAPP_PATCH" ] \
+        && [ -f packages/apps/Settings/src/com/android/settings/display/PerAppRefreshRateFragment.java ]; then
+        reset_patch_files packages/apps/Settings "$SET_PERAPP_PATCH"
     fi
 }
 
