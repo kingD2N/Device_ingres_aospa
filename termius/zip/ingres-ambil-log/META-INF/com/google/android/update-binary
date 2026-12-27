@@ -23,13 +23,25 @@ ui "================================="
 ui "   Ambil log bootloop - kingD2N"
 ui "================================="
 
-# /data harus terbaca (ROM ingres kita decrypt)
-grep -q ' /data ' /proc/mounts 2>/dev/null || mount /data 2>/dev/null
+# /data ROM ingres kita tanpa enkripsi. Kalau ROM berhenti sebelum sempat mengisi /data
+# (mis. macet di logo setelah format data), folder penyimpanan belum ada: buat sendiri.
+data_ada() { if [ -n "$R" ]; then [ -d "$R/data" ]; else grep -q ' /data ' /proc/mounts; fi; }
+data_ada || mount /data 2>/dev/null
+[ -n "$R" ] || grep -q ' /sys/fs/pstore ' /proc/mounts || mount -t pstore pstore /sys/fs/pstore 2>/dev/null
 S="$R/data/media/0"
-if ! [ -d "$S" ] || ! [ -d "$R/data/system" ]; then
-    ui "GAGAL: /data tidak terbaca."
-    ui "Mount Data dulu di menu Mount, lalu flash lagi."
-    exit 1
+SEMENTARA=0
+if data_ada; then
+    if ! [ -d "$S" ]; then
+        ui "- /data masih kosong: ROM belum sempat mengisinya"
+        mkdir -p "$S"
+        chown 1023:1023 "$R/data/media" "$S" 2>/dev/null
+        chmod 770 "$R/data/media" "$S" 2>/dev/null
+        chcon u:object_r:media_rw_data_file:s0 "$R/data/media" "$S" 2>/dev/null
+    fi
+else
+    ui "- /data tidak bisa dibuka: log sistem tidak terambil"
+    SEMENTARA=1
+    S="$R/tmp"
 fi
 
 T=$(date '+%Y%m%d-%H%M%S' 2>/dev/null || echo baru)
@@ -37,7 +49,7 @@ N="log-bootloop-$T"
 D="$S/Download/$N"
 mkdir -p "$D"
 
-ui "- Menyalin log ke Download/$N"
+ui "- Menyalin log ke ${S#$R}/Download/$N"
 cp -r "$R/sys/fs/pstore" "$D/" 2>/dev/null
 cp -r "$R/data/system/dropbox" "$D/" 2>/dev/null
 mkdir -p "$D/tombstones" "$D/anr"
@@ -48,6 +60,15 @@ cp "$R"/data/anr/* "$D/anr/" 2>/dev/null
 cp "$R/data/system/uiderrors.txt" "$D/" 2>/dev/null
 cp -r "$R/data/misc/logd" "$D/logcat-tersimpan" 2>/dev/null
 cp /proc/last_kmsg "$D/last_kmsg.txt" 2>/dev/null
+# pstore di ingres selalu kosong (RAM-nya terhapus saat reboot). Log kernel yang bertahan ada
+# di partisi oops (mtdoops): ditulis saat reboot bersih, setelah modul vendor_dlkm termuat.
+for p in /dev/block/by-name/oops /dev/block/bootdevice/by-name/oops; do
+    [ -e "$R$p" ] || continue
+    dd if="$R$p" of="$D/oops.img" bs=1048576 count=16 2>/dev/null
+    tr -cd '\11\12\40-\176' < "$D/oops.img" > "$D/oops.txt" 2>/dev/null
+    [ -s "$D/oops.txt" ] && rm -f "$D/oops.img"
+    break
+done
 cp /tmp/recovery.log "$D/recovery.log" 2>/dev/null
 for p in /system_root/system/build.prop /system/system/build.prop /system/build.prop; do
     [ -f "$R$p" ] && { cp "$R$p" "$D/build.prop"; break; }
@@ -55,13 +76,15 @@ done
 
 O="$D/ringkasan.txt"
 {
-echo "== Kernel & init boot yang gagal (pstore)"
+echo "== Kernel & init (pstore / partisi oops)"
+SARING='Critical process|crashed [0-9]+ times|exited [0-9]+ times|Kernel panic|BUG:|Unable to handle|sys\.powerctl|reboot,|init: Service .* (exited|received signal|killed)|Watchdog|apexd.*(fail|error)|Failed to mount|zygote.*(died|exited)|system_server.*(died|crash)'
 if ls "$D"/pstore/console-ramoops* >/dev/null 2>&1; then
-    cat "$D"/pstore/console-ramoops* 2>/dev/null \
-        | grep -a -E 'Critical process|crashed [0-9]+ times|exited [0-9]+ times|Kernel panic|BUG:|Unable to handle|sys\.powerctl|reboot,|init: Service .* (exited|received signal|killed)|Watchdog|apexd.*(fail|error)|Failed to mount|zygote.*(died|exited)|system_server.*(died|crash)' \
-        | tail -n 25
+    cat "$D"/pstore/console-ramoops* 2>/dev/null | grep -a -E "$SARING" | tail -n 25
+elif [ -s "$D/oops.txt" ]; then
+    echo "(dari partisi oops, bisa berisi boot ROM sebelumnya)"
+    grep -a -E "$SARING" "$D/oops.txt" | tail -n 25
 else
-    echo "(pstore kosong)"
+    echo "(tidak ada log kernel yang tersimpan)"
 fi
 echo
 echo "== Crash sistem terbaru (dropbox)"
@@ -98,13 +121,19 @@ chcon -R u:object_r:media_rw_data_file:s0 "$D" "$D.tar.gz" 2>/dev/null
 ui " "
 ui "== RINGKASAN (screenshot layar ini) =="
 pk=$(sed -n '/^== Kernel/,/^$/p' "$O" | grep -v '^==' | grep -v '^$' | tail -n 6)
-[ -n "$pk" ] && { ui "[pstore]"; echo "$pk" | while IFS= read -r l; do ui "${l#\[*\] }"; done; }
+[ -n "$pk" ] && { ui "[kernel]"; echo "$pk" | while IFS= read -r l; do ui "${l#\[*\] }"; done; }
 cr=$(sed -n '/^== Crash sistem/,/^$/p' "$O" | grep -v '^==' | grep -v '^$' | head -n 12)
 [ -n "$cr" ] && { ui "[crash]"; echo "$cr" | while IFS= read -r l; do ui "$l"; done; }
 ue=$(tail -n 3 "$D/uiderrors.txt" 2>/dev/null)
 [ -n "$ue" ] && { ui "[uiderrors]"; echo "$ue" | while IFS= read -r l; do ui "$l"; done; }
 ui " "
-ui "Ringkasan lengkap: Download/$N/ringkasan.txt"
-ui "Arsip log: Download/$N.tar.gz"
+if [ $SEMENTARA = 1 ]; then
+    ui "Log ada di /tmp/Download/$N.tar.gz"
+    ui "PENTING: hilang saat reboot. Salin dulu ke USB OTG"
+    ui "lewat menu Files, atau foto layar ini."
+else
+    ui "Ringkasan lengkap: Download/$N/ringkasan.txt"
+    ui "Arsip log: Download/$N.tar.gz"
+fi
 ui "Selesai. Tidak ada yang diubah di ROM."
 exit 0
