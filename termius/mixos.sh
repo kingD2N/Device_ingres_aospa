@@ -104,7 +104,7 @@ if [ "$AKSI" != status ]; then
     fi
     ok "MIX OS $(git -C "$MIXOS_DIR" log -1 --format='%h %s')"
 fi
-[ "$AKSI" = siap ] && exit 0
+if [ "$AKSI" = siap ]; then echo; cat "$MIXOS_DIR/media/logo-server.ansi" 2>/dev/null; echo; exit 0; fi
 curl -fsSL -o "$T/skrip" "$DASAR" && bash -n "$T/skrip" && grep -q MIXOS_DIR "$T/skrip" || { err "Gagal mengunduh skrip build LineageOS 24"; exit 1; }
 mv -f "$T/skrip" "$SKRIP"
 trap - EXIT; beres
