@@ -25,6 +25,7 @@ err()  { printf '\033[1;31m[!!]\033[0m %s\n' "$*" >&2; }
 umask 077
 T=$(mktemp -d) || exit 1
 export GH_CONFIG_DIR="$T/gh" GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_TERMINAL_PROMPT=0 GH_NO_UPDATE_NOTIFIER=1
+export GH_BROWSER=true   # server tidak punya browser; tanpa ini gh membuka lynx dan menutupi kode login
 unset GH_TOKEN GITHUB_TOKEN GH_PROMPT_DISABLED
 beres() { [ -n "${GH:-}" ] && "$GH" auth logout --hostname github.com >/dev/null 2>&1; rm -rf "$T"; }
 trap beres EXIT
