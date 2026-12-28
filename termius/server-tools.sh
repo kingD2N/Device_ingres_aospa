@@ -26,6 +26,7 @@ die()  { echo "${c_er}[GAGAL]${c_0} $*" >&2; exit 1; }
 
 # folder source|folder hasil|nama ROM
 ROM_DIRS=(
+    "mixos|hasil-mixos|MIX OS"
     "evox|hasil-evox|Evolution X"
     "los24|hasil-los24|LineageOS 24"
     "pixelos|hasil-pixelos|PixelOS"

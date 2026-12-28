@@ -16,6 +16,7 @@ cd "$HOME" 2>/dev/null || cd /
 
 # kunci|nama|file log di $HOME
 ROMS=(
+    "mixos|MIX OS|build-mixos.log"
     "evox|Evolution X|build-evox.log"
     "los24|LineageOS 24|build.log"
     "pixelos|PixelOS|build-pixelos.log"

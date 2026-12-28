@@ -6,6 +6,7 @@
 #
 # Langsung tanpa menu (untuk snippet satu klik):
 #   bash <(curl -fsSL .../rom-menu.sh) evox            # sync + build
+#   bash <(curl -fsSL .../rom-menu.sh) mixos           # MIX OS (ROM kingD2N, repo private; akses disiapkan otomatis)
 #   bash <(curl -fsSL .../rom-menu.sh) evox status     # perintah lain: build, sync, status, upload, clean, bersih
 #   bash <(curl -fsSL .../rom-menu.sh) evox66          # EvoX dengan kernel Linux 6.6 kingD2N (KERNEL66=1)
 #   bash <(curl -fsSL .../rom-menu.sh) evox66 cek66    # cek commit source kernel 6.6 + fstab (tanpa build)
@@ -54,6 +55,9 @@ DEV=android_device_xiaomi_ingres-old
 # kunci ; nama ; awalan branch device tree ; branch cadangan ; script ; repo resmi ; pola branch resmi ; pengaturan ;
 #   varian bawaan ; daftar varian ; GApps bawaan ; daftar GApps (nilai=label, nilai kosong = tidak ada pilihan)
 ROMS=(
+    # ROM kingD2N, dasar LineageOS 24. Bagian khususnya di repo private MIX-OS (diambil mixos.sh); skrip
+    # build-nya build-ingres.sh LineageOS, disimpan sebagai build-mixos.sh. Dikunci ke lineage-24.0.
+    "mixos;MIX OS;lineage-24.0;lineage-24.0;build-mixos.sh;;;MIXOS_DIR=~/.mixos SRC=~/mixos;user;user,userdebug;1;1=GApps (GMS),0=Vanilla,both=GApps + Vanilla"
     "evox;Evolution X;evox-;evox-cnb;build-evox.sh;Evolution-X/manifest;^[a-z]{3}$;;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
     "los24;LineageOS;lineage-;lineage-24.0;build-ingres.sh;LineageOS/android;^lineage-[0-9]+\.[0-9]+$;;user;user,userdebug;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
     "pixelos;PixelOS;pixelos-;pixelos-17;build-pixelos.sh;PixelOS-AOSP/android_manifest;^(fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)$;;user;user,userdebug,both;;=GApps bawaan (tidak ada vanilla)"
@@ -86,7 +90,7 @@ ROMS=(
     "lunarisdolby;Lunaris + Dolby A17;lunaris-;lunaris-16.2;build-lunaris.sh;Lunaris-AOSP/android;^[0-9]+(\.[0-9]+)?$;DOLBY=1;userdebug;user,userdebug,both;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
     "lunarisghosuto;Lunaris + Dolby Ghosuto 16 (lama);lunaris-;lunaris-16.2;build-lunaris.sh;Lunaris-AOSP/android;^[0-9]+(\.[0-9]+)?$;DOLBY=1 DOLBY_A17=0;userdebug;user,userdebug,both;1;1=GApps,0=Vanilla,both=GApps + Vanilla"
 )
-ALIASES="lunarisa17=lunarisdolby lunaris17=lunarisdolby lunarisa=lunarisdolby dolbya17=lunarisdolby lunarisjdsp=lunaris jamesdsp=lunaris lunarisghost=lunarisghosuto ghosuto=lunarisghosuto evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rros6=rros66 rros6.6=rros66 rr66=rros66 rr6=rros66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24 voltageos=voltage vos=voltage mistos=mist lmo=lmodroid superioros=superior"
+ALIASES="mix=mixos mix-os=mixos lunarisa17=lunarisdolby lunaris17=lunarisdolby lunarisa=lunarisdolby dolbya17=lunarisdolby lunarisjdsp=lunaris jamesdsp=lunaris lunarisghost=lunarisghosuto ghosuto=lunarisghosuto evox6=evox66 evox6.6=evox66 k66=evox66 kernel66=evox66 rros6=rros66 rros6.6=rros66 rr66=rros66 rr6=rros66 rr=rros resurrected=rros remix=rros resurrectedremix=rros crdroidandroid=crdroid cr=crdroid lineage=los24 los=los24 pixel=pixelos alphadroid=alpha infinityx=infinity uwuaosp=uwu derp=derpfest derpfestaosp=derpfest cloverproject=clover theclover=clover ttd=los24 tandatangan=los24 lineagettd=los24 los24sign=los24 signed=los24 los24ttd=los24 voltageos=voltage vos=voltage mistos=mist lmo=lmodroid superioros=superior"
 # Branch device tree yang dilewati (source resmi privat / belum bisa dibuild)
 BLOCKED=" alpha-17.0 evox-cnb-6.6 rros-17.0-6.6 "   # *-6.6 = device tree kernel 6.6 (dipakai lewat KERNEL66=1 / menu evox66, rros66)
 ACTIONS=(
@@ -837,7 +841,7 @@ depan=""
 for v in GAPPS VARIANT SIGN SIGN_NEW KEYS_DIR KEYS_BARU DECRYPT GOFILE KERNEL KERNEL_LTS KERNEL66 \
          GPU_DRIVER DOLBY DOLBY_A17 SPATIAL DAX_STOCK DV_TMAX GBOARD_STOCK APP_DPI BUBBLES CHARGE_ANIM GLASS_FX CERAH_GOOGLE SB_ROWS \
          AOD_FADE_MS PIXEL_LAUNCHER RECENTS_SCREENSHOT GOOGLE_INSTALLER GAMESPACE GAME_DASHBOARD \
-         INSTALLER_BLUR GLIMPSE SRC SKIP_DISK_CHECK; do
+         INSTALLER_BLUR GLIMPSE GOOGLE_SETUP MIXOS_VERSION SRC SKIP_DISK_CHECK; do
     [ -n "${!v:-}" ] && depan="$depan $v=${!v}"
 done
 
@@ -915,6 +919,7 @@ if [ -n "$prefix" ]; then
     devheads=$(heads "$GH/kingD2N/$DEV")
     branch=$(rom_branch "$prefix" "$fallback" "$devheads")
     path="$DEV/$branch/$sname"
+    [ "$key" = mixos ] && path="$DEV/$branch/build-ingres.sh"
     echo "${c_in}[..]${c_0} $name: versi device tree terbaru = $branch"
 
     # Bandingkan dengan source resmi
@@ -1045,6 +1050,16 @@ case "${action:-}" in
         fi ;;
 esac
 
+# MIX OS: repo private-nya diambil dulu (login GitHub hanya sekali per server).
+if [ "$key" = mixos ] && [ "${MENU_DRY:-0}" != 1 ]; then
+    if [ "${action:-}" = status ]; then
+        [ -f "$HOME/.mixos/mixos.sh" ] || { info "MIX OS belum pernah dibuild di server ini."; exit 0; }
+    elif [ "${action:-}" != layar ]; then
+        s=$(curl -fsSL "$(raw_segar "$RAW/Device_ingres_aospa/main/termius/mixos.sh")") && [ -n "$s" ] || die "Gagal unduh mixos.sh, coba lagi sebentar"
+        bash <(printf '%s\n' "$s") siap || die "Repo MIX OS belum bisa diambil. Kirim screenshot layar ini."
+    fi
+fi
+
 echo "${c_in}[..]${c_0} Unduh script terbaru: $name"
 curl -fsSL -o "$script.new" "$(raw_segar "$RAW/$path")" || die "Gagal unduh $RAW/$path"
 bash -n "$script.new" || die "Script yang diunduh rusak, coba lagi"
@@ -1058,11 +1073,12 @@ echo "${c_ok}[OK]${c_0} bash $script ${action:-(sync + build)} ${args[*]:-} ${op
 # skrip itu tidak jalan kalau byobu server memakai backend screen).
 sess=$(sed -n 's/^SESSION="\([^"]*\)".*/\1/p' "$script" | head -n 1)
 sess="${sess:-$key}"
+[ "$key" = mixos ] && sess=mixos    # skrip dasarnya memakai nama sesi LineageOS
 # Build benar-benar jalan = proses "bash .../build-<rom>.sh [aksi]" masih hidup. Sesi yang
 # isinya tinggal "Selesai. Tekan Enter untuk menutup." bukan build aktif.
 build_hidup() { pgrep -u "$(id -u)" -f "^bash [^ ]*$(basename "$script" | sed 's/\./\\./g')( |\$)" >/dev/null 2>&1; }
 if [ "${action:-}" = status ]; then
-    bash "$script" status "${args[@]}" | grep -v 'sesi byobu'
+    env "${opts[@]+"${opts[@]}"}" bash "$script" status "${args[@]}" | grep -v 'sesi byobu'
     if sesi_ada "$sess" && build_hidup; then echo "Sesi '$sess' masih berjalan. Lihat layar: menu l (atau $(sesi_cara_buka "$sess"))"
     elif sesi_ada "$sess"; then echo "Sesi '$sess' ada, tapi build-nya sudah selesai/berhenti. Lihat layar: $(sesi_cara_buka "$sess")"
     else echo "Tidak ada sesi '$sess' (build tidak sedang jalan)."; fi
