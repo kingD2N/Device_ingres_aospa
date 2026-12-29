@@ -4,6 +4,8 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/mixos.sh)          # sync + build
 #   ... mixos.sh) build | sync | status | upload | clean      # sama seperti ROM lain
 #   ... mixos.sh) akses                                       # hanya menyiapkan akses ke repo private
+#   ... mixos.sh) telegram                                    # pasang bot Telegram sendiri: hasil build dikirim dengan gambar MIX OS
+#   ... mixos.sh) telegram kirim [--ulang]                    # kirim hasil build terakhir sekarang; telegram hapus = lupakan bot
 #   ... mixos.sh) siap                                        # akses + ambil repo terbaru, tanpa build (dipakai rom-menu.sh)
 #
 # Bagian khusus MIX OS ada di repo private kingD2N/MIX-OS. Server ini mendapat kunci sendiri yang hanya bisa
@@ -23,7 +25,7 @@ AKSI=${1:-}
 info() { printf '\033[1;34m[..]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[OK]\033[0m %s\n' "$*"; }
 err()  { printf '\033[1;31m[!!]\033[0m %s\n' "$*" >&2; }
-case "$AKSI" in ""|build|sync|status|upload|clean|akses|siap) ;; *) err "Perintah tidak dikenal: $AKSI"; exit 1 ;; esac
+case "$AKSI" in ""|build|sync|status|upload|clean|akses|siap|telegram) ;; *) err "Perintah tidak dikenal: $AKSI"; exit 1 ;; esac
 
 T=$(mktemp -d) || exit 1; chmod 700 "$T"
 beres() { [ -n "${GH:-}" ] && GH_CONFIG_DIR="$T/gh" "$GH" auth logout --hostname github.com >/dev/null 2>&1; rm -rf "$T"; }
@@ -103,6 +105,10 @@ if [ "$AKSI" != status ]; then
         chmod 700 "$MIXOS_DIR"
     fi
     ok "MIX OS $(git -C "$MIXOS_DIR" log -1 --format='%h %s')"
+fi
+if [ "$AKSI" = telegram ]; then
+    trap - EXIT; beres
+    HASIL_DIR="${HASIL_DIR:-$HOME/hasil-mixos}" exec python3 -I "$MIXOS_DIR/telegram.py" "${2:-pasang}" "${@:3}"
 fi
 if [ "$AKSI" = siap ]; then echo; cat "$MIXOS_DIR/media/logo-server.ansi" 2>/dev/null; echo; exit 0; fi
 curl -fsSL -o "$T/skrip" "$DASAR" && bash -n "$T/skrip" && grep -q MIXOS_DIR "$T/skrip" || { err "Gagal mengunduh skrip build LineageOS 24"; exit 1; }
