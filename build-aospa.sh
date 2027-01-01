@@ -14,6 +14,7 @@
 #   bash build-aospa.sh bersih     # hapus source/hasil ROM lama (LineageOS dll) agar disk lega
 #   bash build-aospa.sh bersih ~/folderlain   # sekalian hapus folder lain yang disebut
 #   bash build-aospa.sh upload     # upload ulang isi ~/hasil-aospa ke GoFile
+#   bash build-aospa.sh kemas      # build sudah selesai tapi penamaan zip gagal: beri nama, salin, upload (tanpa build)
 #   bash build-aospa.sh reset-ingres   # hapus repo ingres/xiaomi lama di source lalu sync ulang
 #   bash build-aospa.sh kernel-los24 [rom.zip]   # siapkan kernel LineageOS 24 dari zip ROM (khusus AOSPA)
 #
@@ -518,7 +519,71 @@ fix_charge_anim() {
     return 0
 }
 
+# PenguinOS memberi nama zip dari isi target_files.zip (vendor/aospa/build/tools/package_name.py, baru
+# 1/1/2027). "m otapackage" hanya membuat FOLDER target_files, zip-nya tidak pernah ada, jadi build yang
+# sudah selesai berhenti dengan FileNotFoundError. Skripnya diajari membaca folder itu.
+PKG_NAME_PY=vendor/aospa/build/tools/package_name.py
+unpatch_package_name() {
+    [ -f "$PKG_NAME_PY" ] && grep -q 'ingres:' "$PKG_NAME_PY" || return 0
+    git -C vendor/aospa checkout -q -- build/tools/package_name.py 2>/dev/null || true
+}
+fix_package_name() {
+    [ -f "$PKG_NAME_PY" ] || return 0      # AOSPA tidak memakainya
+    unpatch_package_name
+    if python3 - "$PKG_NAME_PY" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = "    with zipfile.ZipFile(target_files) as zf:\n"
+if s.count(old) != 1 or s.count("import zipfile\n") != 1: sys.exit("package_name.py berubah")
+s = s.replace("import zipfile\n", """import os
+import zipfile
+
+
+class FolderZip:
+    \"\"\"ingres: folder target_files yang belum dijadikan zip, dibaca seperti zip.\"\"\"
+
+    def __init__(self, root):
+        self.root = root
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def namelist(self):
+        names = [n for n in BUILD_PROPS if os.path.isfile(os.path.join(self.root, n))]
+        for part in ("SYSTEM", "PRODUCT", "SYSTEM_EXT"):
+            apps = os.path.join(self.root, part, "priv-app")
+            if os.path.isdir(apps):
+                names += [f"{part}/priv-app/{app}/" for app in os.listdir(apps)]
+        return names
+
+    def read(self, name):
+        with open(os.path.join(self.root, name), "rb") as f:
+            return f.read()
+
+
+def open_target_files(path):
+    folder = path[:-4] if path.endswith(".zip") else path
+    if not os.path.isfile(path) and os.path.isdir(folder):
+        return FolderZip(folder)
+    return zipfile.ZipFile(path)
+""")
+s = s.replace(old, "    with open_target_files(target_files) as zf:\n")
+compile(s, p, "exec")
+open(p, "w").write(s)
+PY
+    then
+        info "Tambalan: nama zip PenguinOS dibaca dari folder target_files"
+    else
+        info "Nama zip PenguinOS: skripnya sudah berubah, tidak ditambal (kalau gagal di akhir, dikemas otomatis)"
+    fi
+    return 0
+}
+
 unpatch_source() {
+    unpatch_package_name
     unpatch_status_bar_rows
     unpatch_per_app_dpi
     unpatch_bubbles
@@ -1034,6 +1099,7 @@ patch_source() {
     fix_per_app_dpi
     fix_bubbles
     fix_charge_anim
+    fix_package_name
 }
 
 # ------------------------------------------------------------------ sync
@@ -1275,6 +1341,16 @@ do_build() {
     rc=${PIPESTATUS[0]}
     echo "Durasi: $(( ($(date +%s) - start) / 60 )) menit"
 
+    # ROM-nya jadi tetapi langkah sesudahnya (penamaan zip) gagal: kemas sendiri
+    if { [ "$rc" -ne 0 ] || ! grep -q 'Package Complete' "$LOG"; } \
+            && grep -q '#### build completed successfully' "$LOG" \
+            && ! sed -n '/#### build completed successfully/,$p' "$LOG" | grep -q '^FAILED: ' \
+            && [ "$(stat -c %Y "$OTA_JADI" 2>/dev/null || echo 0)" -ge "$start" ]; then
+        info "Build ROM berhasil, hanya penamaan zip yang gagal. Dikemas dari hasil yang ada."
+        kemas
+        return
+    fi
+
     if [ "$rc" -ne 0 ] || ! grep -q 'Package Complete' "$LOG"; then
         err "Build gagal. Ini penyebabnya (kirim screenshot bagian ini):"
         echo "------------------------------------------------------------"
@@ -1292,6 +1368,11 @@ do_build() {
         exit 1
     fi
 
+    simpan_hasil
+}
+
+OTA_JADI=out/target/product/ingres/aospa_ingres-ota.zip
+simpan_hasil() {
     local p="out/target/product/ingres" zip
     zip=$(ls -t "$p"/*.zip 2>/dev/null | grep -v -e target_files -e '/aospa_ingres-ota' | newest_zip)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
@@ -1306,6 +1387,48 @@ do_build() {
     else
         echo "Ambil file di folder $HASIL_DIR lewat SFTP Termius."
     fi
+}
+
+# Memberi nama zip OTA yang sudah jadi, tanpa build apa pun. Isi zip diperiksa dulu.
+kemas() {
+    cd "$SRC" 2>/dev/null || { err "Folder source $SRC tidak ada"; exit 1; }
+    local p="out/target/product/ingres" prop v rel utc nama gms="" merek
+    local tf="$p/obj/PACKAGING/target_files_intermediates/aospa_ingres-target_files"
+    [ -f "$OTA_JADI" ] || { err "Belum ada hasil build ($OTA_JADI). Jalankan: ROM=$ROM bash $SCRIPT build"; exit 1; }
+    if [ "$(cat .rom-ingres 2>/dev/null)" != "$ROM" ]; then
+        err "Hasil build di server ini milik ROM $(cat .rom-ingres 2>/dev/null), bukan $ROM. Isi ROM=... yang sesuai."
+        exit 1
+    fi
+    for prop in "$tf/SYSTEM/build.prop" "$tf/SYSTEM/system/build.prop" "$p/system/build.prop"; do [ -f "$prop" ] && break; done
+    [ -f "$prop" ] || { err "build.prop hasil build tidak ditemukan"; exit 1; }
+    if [ "$OTA_JADI" -ot "$prop" ]; then
+        err "Zip OTA lebih lama dari build.prop: build terakhir belum selesai. Jalankan: ROM=$ROM bash $SCRIPT build"
+        exit 1
+    fi
+    info "Memeriksa isi zip (sekitar setengah menit)"
+    if ! python3 - "$OTA_JADI" <<'PY'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+if "payload.bin" not in z.namelist(): sys.exit("payload.bin tidak ada di zip")
+rusak = z.testzip()
+if rusak: sys.exit("berkas rusak di zip: " + rusak)
+PY
+    then
+        err "Zip OTA rusak atau tidak lengkap. Jalankan: ROM=$ROM bash $SCRIPT build"
+        exit 1
+    fi
+    rel=$(sed -n 's/^ro.aospa.version.minor=//p' "$prop" | head -n 1)
+    utc=$(sed -n 's/^ro.build.date.utc=//p' "$prop" | head -n 1)
+    case "$utc" in ''|*[!0-9]*) utc=$(stat -c %Y "$OTA_JADI") ;; esac
+    for v in "$tf" "$p"; do
+        compgen -G "$v/*/priv-app/Phonesky" >/dev/null && gms="-gms"
+        compgen -G "$v/*/priv-app/PrebuiltGmsCore*" >/dev/null && gms="-gms"
+    done
+    if [ "$ROM" = penguin ]; then merek=PenguinOS; else merek=AOSPA; fi
+    nama="$merek-${rel:+$rel-}$(date -u -d "@$utc" +%Y%m%d-%H%M)$gms-ingres.zip"
+    cp -f "$OTA_JADI" "$p/$nama"
+    ok "Nama zip: $nama"
+    simpan_hasil
 }
 
 # ------------------------------------------------------------- GoFile
@@ -1375,6 +1498,7 @@ case "$CMD" in
     sync)  check_tools; do_sync ;;
     build) check_tools; sign_guard; do_build ;;
     upload) do_upload ;;
+    kemas) kemas ;;
     kernel-los24) do_kernel_los24 "${2:-}" ;;
     reset-ingres)
         cd "$SRC" 2>/dev/null || { err "Folder $SRC tidak ada"; exit 1; }
@@ -1390,5 +1514,5 @@ case "$CMD" in
         rm -rf "${SRC:?}/out" "$HASIL_DIR"
         ok "Bersih. Ruang disk kosong: $(df -h --output=avail "$HOME" | tail -n 1)"
         ;;
-    *) err "Perintah tidak dikenal: $CMD (pakai: all | sync | build | upload | clean | status | bersih | reset-ingres | kernel-los24)"; exit 1 ;;
+    *) err "Perintah tidak dikenal: $CMD (pakai: all | sync | build | upload | kemas | clean | status | bersih | reset-ingres | kernel-los24)"; exit 1 ;;
 esac
