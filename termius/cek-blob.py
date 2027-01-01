@@ -11,7 +11,8 @@
 #   cek-blob.py bersih <folder source>   sesudah build: yang rusak dibuang (hanya di dalam out/)
 #
 # Yang dianggap rusak: isinya beda padahal ukurannya sama, atau terpotong. Berkas yang ukurannya beda
-# berarti memang diganti berkas lain oleh ROM, jadi dilewati.
+# berarti memang diganti berkas lain oleh ROM, jadi dilewati. APK ditandatangani ulang saat build, jadi yang
+# dicocokkan isinya, bukan tanda tangannya.
 #
 # Kode keluar: 0 = utuh, 3 = ada yang rusak (sudah dipulihkan/dibuang), 4 = rusak dan tidak bisa
 # dipulihkan, 2 = salah pakai.
@@ -23,6 +24,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 REPO = ("vendor/xiaomi/ingres", "vendor/xiaomi/sm8450-common")
@@ -95,10 +98,27 @@ def cek_sumber(sumber):
     return 4 if gagal else 3
 
 
+def isi_apk(path):
+    """{nama: (CRC, ukuran)} tanpa tanda tangan. None bila APK rusak atau terpotong."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            if z.testzip():
+                return None
+            return {i.filename: (i.CRC, i.file_size) for i in z.infolist()
+                    if not i.filename.startswith("META-INF/") and i.filename != "stamp-cert-sha256"}
+    except (OSError, ValueError, EOFError, NotImplementedError, RuntimeError, zipfile.BadZipFile, zlib.error):
+        return None
+
+
 def beda(asli, hasil):
     """True bila hasil adalah salinan rusak dari asli. asli = (path, ukuran, sidik)."""
     path, ukuran, h = asli
     n = os.path.getsize(hasil)
+    if hasil.endswith(".apk"):
+        if n == ukuran and sidik(hasil) == h:
+            return False
+        kini = isi_apk(hasil)
+        return kini is None or (n == ukuran and kini != isi_apk(path))
     if n == ukuran:
         return sidik(hasil) != h
     if n > ukuran:
