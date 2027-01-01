@@ -2,12 +2,13 @@
 # Uji kedua kelancaran scroll MIX OS, tanpa build. Lanjutan fps-mix.sh.
 #
 # Uji pertama: GPU hanya terpakai 25%, tapi satu layar dirakit 6,4 ms. Perakitnya (benang RenderEngine
-# di SurfaceFlinger) oleh Android dikurung di inti kecil (CPU 0-3) yang clocknya juga dibatasi suhu,
-# dan kaca pulau dinamis menambah satu putaran blur lagi di sana. Yang dibandingkan:
+# di SurfaceFlinger) oleh Android dikurung di inti kecil (CPU 0-3), dan kaca pulau dinamis menambah
+# satu putaran blur lagi di sana. Yang dibandingkan:
 #   A = bawaan
 #   B = perakit layar di inti besar (CPU 4-7)
 #   C = B, dan benang utama SurfaceFlinger juga
-#   D = C tanpa pulau dinamis
+#   D = C, dengan calon nilai harian: governor walt bawaan Qualcomm, batas 1,79 / 1,88 / 2,17 GHz
+#   E = D tanpa pulau dinamis
 # Semuanya dikembalikan di akhir (juga bila dihentikan), dan hilang setelah reboot.
 # Nyalakan musik dulu supaya pulaunya tampil, lalu di MT Manager setelah su:
 #   sh /sdcard/Download/fps-mix2.sh
@@ -24,6 +25,7 @@ TAB=$T/fps-mix2.tabel
 TUNGGU=${FPS_TUNGGU:-12}
 DETIK=${FPS_DETIK:-8}
 PULAU=status_bar_show_dynamic_island
+CF=${FPS_CPUFREQ:-/sys/devices/system/cpu/cpufreq}
 
 if [ "$(id -u)" != 0 ]; then
     echo "Belum root. Ketik su dulu (izinkan di KernelSU), lalu jalankan lagi perintahnya."
@@ -114,12 +116,33 @@ fase() {
     hitung "$1" "$H" "$r0" "$r1" "$m0" "$m1" | tee -a "$TAB"
     { echo; echo "== $1"; echo "perakit di $(tempat "$RE1"), utama di $(tempat "$SF")"
       echo "inti yang dipakai (inti:sampel): $(sort "$S" | uniq -c | awk '{ printf "%s:%s ", $2, $1 }')"
-      for p in 0 4 7; do echo "CPU$p: $(c cat /sys/devices/system/cpu/cpufreq/policy$p/scaling_cur_freq) / $(c cat /sys/devices/system/cpu/cpufreq/policy$p/scaling_max_freq)"; done
+      for p in 0 4 7; do echo "CPU$p: $(c cat "$CF/policy$p/scaling_governor") $(c cat "$CF/policy$p/scaling_cur_freq") / $(c cat "$CF/policy$p/scaling_max_freq")"; done
       sed -n '/^totalFrames/,/^renderEngineTiming histogram/p' "$H" | grep -vE '^refreshRate|^compositionStrategy' | head -n 20
     } >> "$O"
 }
+# Nilai harian sementara. scaling_max_freq yang terbaca sudah dipotong suhu, jadi nilai asalnya diambil
+# dari yang dipasang CPU/GPU per Aplikasi (properti), atau batas pabriknya bila itu dimatikan.
+harian() {
+    for x in 0:1785600:1267200 4:1881600:1555200 7:2169600:1728000; do
+        k=${x%%:*}; x=${x#*:}; d=$CF/policy$k
+        echo walt > "$d/scaling_governor" 2>/dev/null
+        echo "${x%:*}" > "$d/scaling_max_freq" 2>/dev/null
+        echo "${x#*:}" > "$d/walt/hispeed_freq" 2>/dev/null
+        echo 1 > "$d/walt/pl" 2>/dev/null
+    done
+}
+for k in 0 4 7; do eval "GOV$k=$(c cat "$CF/policy$k/scaling_governor" | tr -cd 'a-z_')"; done
+asal() {
+    for k in 0 4 7; do
+        d=$CF/policy$k; eval "g=\$GOV$k"
+        [ -z "$g" ] || echo "$g" > "$d/scaling_governor" 2>/dev/null
+        m=$(getprop "sys.ingres.perf.cpu${k}_max"); [ -n "$m" ] || m=$(c cat "$d/cpuinfo_max_freq")
+        case "$m" in ''|*[!0-9]*) ;; *) echo "$m" > "$d/scaling_max_freq" 2>/dev/null ;; esac
+    done
+}
 pulihkan() {
     rm -f "$RUN"
+    [ -z "$NILAI" ] || asal
     pindah "$ASAL_RE" $RE
     pindah "$ASAL_SF" "$SF"
     [ -z "$DIUBAH" ] || pulau "$PULAU0"
@@ -156,8 +179,9 @@ JUDUL=$(printf '%-15s %4s %6s %5s %5s %5s %5s' "UJI" "FPS" "TEPAT" "MS" "CPU" "S
 fase "A bawaan"
 pindah /fps-mix $RE;   fase "B inti besar"
 pindah /fps-mix "$SF"; fase "C B + utama"
+NILAI=1; harian;       fase "D nilai harian"
 DIUBAH=1; pulau 0; sleep 1
-fase "D tanpa pulau"
+fase "E tanpa pulau"
 pulihkan
 trap - INT TERM HUP
 getar 2
