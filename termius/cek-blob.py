@@ -235,8 +235,14 @@ def satu(pesan, nomor, bawaan=None):
     return next((v for k, v in pesan if k == nomor), bawaan)
 
 
-# Jenis potongan payload penuh: REPLACE, REPLACE_BZ, ZERO, DISCARD, REPLACE_XZ
+def zstd(data):
+    return subprocess.run([shutil.which("zstd"), "-dcq"], input=data, check=True, capture_output=True).stdout
+
+
+# Jenis potongan payload penuh: REPLACE, REPLACE_BZ, ZERO, DISCARD, REPLACE_XZ, REPLACE_ZSTD
 BUKA = {0: lambda d: d, 1: bz2.decompress, 8: lzma.decompress, 6: None, 7: None}
+if shutil.which("zstd"):
+    BUKA[14] = zstd
 
 
 def isi_payload(f, panjang, tujuan):
@@ -274,7 +280,7 @@ def isi_payload(f, panjang, tujuan):
         if hasil and nama == "vendor" and BUKA[jenis]:
             try:
                 data = BUKA[jenis](data)
-            except (OSError, ValueError, EOFError, lzma.LZMAError):
+            except (OSError, ValueError, EOFError, lzma.LZMAError, subprocess.SubprocessError):
                 return nama
             di = 0
             for e in letak:
@@ -327,7 +333,24 @@ def rusak_semua(calon, path):
         sidik(path) == a[2] for a in calon if a[1] == os.path.getsize(path))
 
 
+def pola(hasil, asli):
+    """Halaman 4 KB mana yang beda dan apa isinya sekarang, untuk mencari asal kerusakan."""
+    with open(hasil, "rb") as a, open(asli, "rb") as b:
+        a, b = a.read(), b.read()
+    halaman = [i for i in range(0, max(len(a), len(b)), 4096) if a[i:i + 4096] != b[i:i + 4096]]
+    print("    halaman 4 KB yang beda: %d (%s)" % (len(halaman), ", ".join(str(i // 4096) for i in halaman[:12])))
+    isi = a[halaman[0]:halaman[0] + 4096] if halaman else b""
+    if halaman and not any(isi):
+        print("    isinya sekarang kosong (nol semua)")
+    baris = [i for i in range(0, len(isi), 16) if any(isi[i:i + 16])]
+    for i in baris[:16]:
+        print("    %03x %s" % (i, isi[i:i + 16].hex(" ")))
+    if len(baris) > 16:
+        print("    ... %d baris lagi yang berisi" % (len(baris) - 16))
+
+
 def cek_zip(sumber, zipnya):
+    print("Memeriksa " + os.path.basename(zipnya))
     with tempfile.TemporaryDirectory(prefix="cek-zip.", dir=os.path.join(sumber, "out")) as t:
         gambar = os.path.join(t, "vendor.img")
         try:
@@ -358,12 +381,17 @@ def cek_zip(sumber, zipnya):
                             if r.startswith("vendor/")]
                 pasangan = [x for x in pasangan if os.path.isfile(x[1]) and not os.path.islink(x[1])]
                 m = len(pasangan)
-                for (_, p), r in zip(pasangan, banyak(lambda x: rusak_semua(*x), pasangan)):
+                for (calon, p), r in zip(pasangan, banyak(lambda x: rusak_semua(*x), pasangan)):
                     if r:
                         rusak.append(p)
                         print("  RUSAK di dalam zip: vendor/" + os.path.relpath(p, isi))
+                        if not p.endswith(".apk"):
+                            pola(p, calon[0][0])
     if rusak:
         return 3
+    if not m:
+        print("Potongan payload utuh (%d), tapi isi partisi vendor TIDAK bisa dibuka, jadi berkasnya belum diperiksa" % n)
+        return 0
     print("Zip ROM utuh: %d potongan payload dan %d berkas vendor cocok" % (n, m))
     return 0
 
