@@ -36,8 +36,6 @@ fi
 
 echo "Buat token di GitHub: Settings > Developer settings > Personal access tokens."
 echo "Pilih Fine-grained token, akses 'Public repositories (read-only)', tanpa izin lain."
-echo "Untuk build kernel juga (menu kernel): pilih 'Only select repositories' > Kernel_NoMount_ingres,"
-echo "izin Contents = Read-only. Token itu tetap bisa membaca semua repo publik."
 echo "Tempel token di bawah (tidak tampil di layar), lalu Enter."
 printf 'Token: '
 IFS= read -rs TOKEN

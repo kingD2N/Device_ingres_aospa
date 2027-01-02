@@ -165,15 +165,9 @@ ensure_wf() {
 }
 
 need_token() {
-    err "Repo workflow kernel (Kernel_NoMount_ingres) privat, server belum boleh membacanya."
-    cat <<EOF
-Buat token GitHub yang boleh MEMBACA repo itu saja:
-  GitHub > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate
-  Repository access : Only select repositories > Kernel_NoMount_ingres
-  Permissions       : Contents = Read-only (izin lain biarkan kosong)
-Token ini tetap bisa membaca semua repo publik, jadi sync ROM tetap jalan.
-Lalu simpan token di server dengan perintah ini, dan buka menu kernel lagi:
-EOF
+    err "Gagal mengambil workflow kernel (Kernel_NoMount_ingres) dari GitHub."
+    echo "Repo ini publik, jadi tidak butuh token. Biasanya GitHub sedang membatasi IP server:"
+    echo "tunggu beberapa menit lalu coba lagi. Kalau tetap gagal, simpan token GitHub dengan:"
     echo
     echo "bash <(curl -fsSL $RAW/github-token.sh)"
     echo
