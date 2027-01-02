@@ -9,6 +9,10 @@
 #                                        rusak dipulihkan dari git
 #   cek-blob.py cek    <folder source>   sesudah build: hanya memeriksa out/ dan vendor.img
 #   cek-blob.py bersih <folder source>   sesudah build: yang rusak dibuang (hanya di dalam out/)
+#   cek-blob.py zip    <folder source> <zip ROM>
+#                                        zip yang akan di-flash: semua potongan di payload.bin, lalu isi
+#                                        partisi vendor. 2/1/2027: berkas kamera rusak di HP padahal dua
+#                                        pemeriksaan di atas sudah ada, jadi zip akhirnya ikut diperiksa
 #
 # Yang dianggap rusak: isinya beda padahal ukurannya sama, atau terpotong. Berkas yang ukurannya beda
 # berarti memang diganti berkas lain oleh ROM, jadi dilewati. APK ditandatangani ulang saat build, jadi yang
@@ -16,8 +20,10 @@
 #
 # Kode keluar: 0 = utuh, 3 = ada yang rusak (sudah dipulihkan/dibuang), 4 = rusak dan tidak bisa
 # dipulihkan, 2 = salah pakai.
+import bz2
 import glob
 import hashlib
+import lzma
 import os
 import shutil
 import struct
@@ -194,6 +200,174 @@ def buka_image(sumber, image, t):
     return isi
 
 
+def proto(b):
+    """Isi pesan protobuf: [(nomor, nilai)], nilai = angka atau bytes."""
+    i, n, hasil = 0, len(b), []
+
+    def angka(i):
+        v = g = 0
+        while True:
+            c = b[i]
+            i += 1
+            v |= (c & 127) << g
+            g += 7
+            if c < 128:
+                return v, i
+
+    while i < n:
+        kunci, i = angka(i)
+        jenis = kunci & 7
+        if jenis == 0:
+            v, i = angka(i)
+        elif jenis == 2:
+            m, i = angka(i)
+            v, i = b[i:i + m], i + m
+        elif jenis in (1, 5):
+            m = 8 if jenis == 1 else 4
+            v, i = b[i:i + m], i + m
+        else:
+            raise ValueError("payload tidak dikenal")
+        hasil.append((kunci >> 3, v))
+    return hasil
+
+
+def satu(pesan, nomor, bawaan=None):
+    return next((v for k, v in pesan if k == nomor), bawaan)
+
+
+# Jenis potongan payload penuh: REPLACE, REPLACE_BZ, ZERO, DISCARD, REPLACE_XZ
+BUKA = {0: lambda d: d, 1: bz2.decompress, 8: lzma.decompress, 6: None, 7: None}
+
+
+def isi_payload(f, panjang, tujuan):
+    """Cocokkan semua potongan payload.bin dengan sidiknya, dan tulis partisi vendor ke tujuan.
+    Hasil: (jumlah potongan, [pesan rusak], vendor tertulis)."""
+    kepala = f.read(24)
+    if kepala[:4] != b"CrAU":
+        raise ValueError("payload tidak dikenal")
+    besar, tanda = struct.unpack(">Q", kepala[12:20])[0], struct.unpack(">I", kepala[20:24])[0]
+    manifes = proto(f.read(besar))
+    awal, blok = 24 + besar + tanda, satu(manifes, 3, 4096)
+    kerja, rusak, vendor = [], [], None
+    for k, bagian in manifes:
+        if k != 13:
+            continue
+        bagian = proto(bagian)
+        nama = satu(bagian, 1, b"?").decode()
+        if nama == "vendor":
+            vendor = proto(satu(bagian, 7, b""))
+        for k2, op in bagian:
+            if k2 == 8:
+                op = proto(op)
+                kerja.append((satu(op, 2, 0), satu(op, 3, 0), satu(op, 1, 0), satu(op, 8), nama,
+                              [proto(x) for n, x in op if n == 6]))
+    kerja.sort(key=lambda x: x[0])
+    bisa = vendor and all(j in BUKA for _, _, j, _, n, _ in kerja if n == "vendor")
+    hasil = open(tujuan, "wb") if bisa else None
+    if hasil:
+        hasil.truncate(satu(vendor, 1, 0))
+
+    def periksa(x):
+        (_, _, jenis, h, nama, letak), data = x
+        if data is not None and h and hashlib.sha256(data).digest() != h:
+            return nama
+        if hasil and nama == "vendor" and BUKA[jenis]:
+            try:
+                data = BUKA[jenis](data)
+            except (OSError, ValueError, EOFError, lzma.LZMAError):
+                return nama
+            di = 0
+            for e in letak:
+                m = satu(e, 2, 0) * blok
+                os.pwrite(hasil.fileno(), data[di:di + m], satu(e, 1, 0) * blok)
+                di += m
+        return None
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        tunggu = []
+        for x in kerja:
+            data = None
+            if x[1]:
+                f.seek(awal + x[0])
+                data = f.read(x[1])
+                if len(data) != x[1]:
+                    rusak.append(x[4] + " terpotong")
+                    break
+            tunggu.append(ex.submit(periksa, (x, data)))
+            if len(tunggu) >= 32:      # jangan menumpuk payload di RAM
+                rusak += [n for n in (tunggu.pop(0).result(),) if n]
+        rusak += [n for n in (t.result() for t in tunggu) if n]
+    if hasil:
+        hasil.close()
+        h = hashlib.sha256()
+        with open(tujuan, "rb") as v:
+            for potong in iter(lambda: v.read(1 << 22), b""):
+                h.update(potong)
+        if h.digest() != satu(vendor, 2):
+            rusak.append("vendor (isi partisi tidak sama dengan catatan payload)")
+    return len(kerja), sorted(set(rusak)), bool(hasil)
+
+
+def berkas_asli(sumber):
+    """{path di dalam proprietary/: [(path, ukuran, sidik)]} dari berkas source yang dipakai build."""
+    asli = {}
+    for repo in REPO:
+        akar = os.path.join(sumber, repo)
+        if not os.path.isdir(os.path.join(akar, "proprietary")):
+            continue
+        daftar = [p for p in (os.path.join(akar, p) for _, p in isi_repo(sumber, repo)) if os.path.isfile(p)]
+        for p, h in zip(daftar, banyak(sidik, daftar)):
+            asli.setdefault(os.path.relpath(p, os.path.join(akar, "proprietary")), []).append((p, os.path.getsize(p), h))
+    return asli
+
+
+def rusak_semua(calon, path):
+    """True bila path salinan rusak: tidak sama dengan satu pun calon aslinya."""
+    return any(beda(a, path) for a in calon) and not any(
+        sidik(path) == a[2] for a in calon if a[1] == os.path.getsize(path))
+
+
+def cek_zip(sumber, zipnya):
+    with tempfile.TemporaryDirectory(prefix="cek-zip.", dir=os.path.join(sumber, "out")) as t:
+        gambar = os.path.join(t, "vendor.img")
+        try:
+            with zipfile.ZipFile(zipnya) as z:
+                for i in z.infolist():
+                    if i.filename != "payload.bin":
+                        with z.open(i) as f:          # CRC dicocokkan zipfile saat dibaca sampai habis
+                            while f.read(1 << 20):
+                                pass
+                with z.open("payload.bin") as f:
+                    n, rusak, ada = isi_payload(f, z.getinfo("payload.bin").file_size, gambar)
+        except KeyError:
+            print("  (zip ini tidak memakai payload.bin, isinya tidak diperiksa)")
+            return 0
+        except (OSError, ValueError, IndexError, EOFError, struct.error, zipfile.BadZipFile, zlib.error) as e:
+            print("  RUSAK: zip tidak bisa dibaca sampai habis (%s)" % e)
+            return 3
+        for x in rusak:
+            print("  RUSAK di payload.bin: partisi " + x)
+        m = 0
+        if ada and not rusak:
+            try:
+                isi = buka_image(sumber, gambar, t)
+            except (OSError, subprocess.SubprocessError):
+                isi = None
+            if isi:
+                pasangan = [(a, os.path.join(isi, r[len("vendor/"):])) for r, a in berkas_asli(sumber).items()
+                            if r.startswith("vendor/")]
+                pasangan = [x for x in pasangan if os.path.isfile(x[1]) and not os.path.islink(x[1])]
+                m = len(pasangan)
+                for (_, p), r in zip(pasangan, banyak(lambda x: rusak_semua(*x), pasangan)):
+                    if r:
+                        rusak.append(p)
+                        print("  RUSAK di dalam zip: vendor/" + os.path.relpath(p, isi))
+    if rusak:
+        return 3
+    print("Zip ROM utuh: %d potongan payload dan %d berkas vendor cocok" % (n, m))
+    return 0
+
+
 def cek_hasil(sumber, bersih):
     produk = os.path.join(sumber, PRODUK)
     asli, nama = {}, {}
@@ -270,10 +444,13 @@ def cek_hasil(sumber, bersih):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("sumber", "cek", "bersih") or not os.path.isdir(sys.argv[2]):
-        print("pemakaian: cek-blob.py sumber|cek|bersih <folder source>", file=sys.stderr)
+    if len(sys.argv) != (4 if sys.argv[1:2] == ["zip"] else 3) or sys.argv[1] not in ("sumber", "cek", "bersih", "zip") \
+            or not os.path.isdir(sys.argv[2]):
+        print("pemakaian: cek-blob.py sumber|cek|bersih <folder source>, atau zip <folder source> <zip ROM>", file=sys.stderr)
         return 2
     mode, sumber = sys.argv[1], os.path.abspath(sys.argv[2])
+    if mode == "zip":
+        return cek_zip(sumber, sys.argv[3])
     if mode == "sumber":
         return cek_sumber(sumber)
     if not os.path.isdir(os.path.join(sumber, PRODUK)):
