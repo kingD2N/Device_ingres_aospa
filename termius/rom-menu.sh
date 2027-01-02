@@ -21,6 +21,7 @@
 #   bash <(curl -fsSL .../rom-menu.sh) ofox            # build OrangeFox (menu manifest/branch/varian/patch)
 #   bash <(curl -fsSL .../rom-menu.sh) ofox zip        # zip rilis OrangeFox dari recovery.img terakhir (tanpa build)
 #   bash <(curl -fsSL .../rom-menu.sh) kernel          # menu build kernel (kernel-menu.sh)
+#   bash <(curl -fsSL .../rom-menu.sh) kernel-mixos    # langsung build kernel MIX OS + root
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-lts      # langsung build kernel LineageOS 24 A17 LTS
 #   bash <(curl -fsSL .../rom-menu.sh) kernel-66       # langsung build kernel Linux 6.6 + root (ROM 6.6)
 #   bash <(curl -fsSL .../rom-menu.sh) cek-kernel      # cek versi kernel hasil build ROM (cek-kernel.sh)
@@ -579,6 +580,7 @@ pick_rom() {
     echo "   p) Catatan perbaikan semua ROM (GitHub vs source di server)" >&2
     echo "  ip) Ingres Parts: cek & perbarui di semua source ROM (tanpa sync penuh)" >&2
     echo "${c_in}== Kernel ==${c_0}" >&2
+    echo "  km) Build kernel MIX OS + root (kernel bawaan MIX OS + KernelSU & fitur)" >&2
     echo "  kl) Build kernel LineageOS 24 A17 LTS (kernel ROM terbaru + KernelSU & fitur seperti MIX)" >&2
     echo "  k6) Build kernel Linux 6.6 + root (untuk ROM 6.6: EvoX 6.6 / RROS 6.6, fitur seperti MIX)" >&2
     echo "  kr) Build kernel (Melt / LineageOS 24 / Stock HyperOS / Avalon)" >&2
@@ -589,6 +591,7 @@ pick_rom() {
     case "$n" in
         0) echo status; return 0 ;;
         l|L) echo layar; return 0 ;;
+        km|KM) echo kernel-mixos; return 0 ;;
         kl|KL|lts) echo kernel-lts; return 0 ;;
         k6|K6) echo kernel-66; return 0 ;;
         kr|KR|kernel) echo kernel; return 0 ;;
@@ -709,6 +712,7 @@ case "${1:-}" in
     cek-kernel|kcek|versi) shift; rrun "$KCEK_URL" "$@" ;;
     kunci|keys|backup|pulihkan|restore|disk|cekttd|cek-ttd) tools "$@" ;;
     kernel|kr) shift; rrun "$KERNEL_URL" "$@" ;;
+    kernel-mixos|kmixos|km) rrun "$KERNEL_URL" mixos ;;
     kernel-lts|klts|kl) rrun "$KERNEL_URL" lts ;;
     kernel-66|k6) rrun "$KERNEL_URL" k6 ;;
     twrp|tw) shift; rrun "$TWRP_URL" "$@" ;;
@@ -731,6 +735,7 @@ else
     [ "$rom" = parts ] && { parts_semua; exit 0; }
     [ "$rom" = layar ] && layar_build
     [ "$rom" = kernel ] && rrun "$KERNEL_URL"
+    [ "$rom" = kernel-mixos ] && rrun "$KERNEL_URL" mixos
     [ "$rom" = kernel-lts ] && rrun "$KERNEL_URL" lts
     [ "$rom" = kernel-66 ] && rrun "$KERNEL_URL" k6
     [ "$rom" = twrp ] && rrun "$TWRP_URL"

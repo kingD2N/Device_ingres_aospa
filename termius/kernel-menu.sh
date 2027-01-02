@@ -8,6 +8,7 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/kernel-menu.sh)
 #
 # Langsung tanpa menu utama:
+#   bash <(curl -fsSL .../kernel-menu.sh) mixos     # kernel MIX OS + root, tinggal tekan Enter
 #   bash <(curl -fsSL .../kernel-menu.sh) build     # pilih kernel & fitur, lalu build
 #   bash <(curl -fsSL .../kernel-menu.sh) lts       # langsung kernel LineageOS 24 A17 LTS (pilih KernelSU & fitur)
 #   bash <(curl -fsSL .../kernel-menu.sh) k6        # kernel Linux 6.6 + root untuk ROM 6.6 (EvoX 6.6)
@@ -43,7 +44,7 @@ LOG="$HOME/build-kernel.log"
 HASIL="$HOME/hasil-kernel"
 SESSION=kernel
 # sesi build ROM (lihat build-status.sh) - satu build per akun
-ROM_SESSIONS="evox los24 pixelos lunaris alpha axion ascp infinity uwu aospa penguin crdroid rros derpfest clover twrp ofox"
+ROM_SESSIONS="mixos evox los24 pixelos lunaris alpha axion ascp infinity uwu aospa penguin crdroid rros derpfest clover voltage mist lmodroid superior twrp ofox"
 
 c_ok=$'\e[1;32m'; c_in=$'\e[1;34m'; c_wr=$'\e[1;33m'; c_er=$'\e[1;31m'; c_dm=$'\e[2m'; c_0=$'\e[0m'
 ok()   { echo "${c_ok}[OK]${c_0} $*"; }
@@ -395,6 +396,7 @@ not_running() {
     return 0
 }
 
+MIXOS_SRC="MIX OS"
 LTS_SRC="LineageOS 24 A17 LTS"
 K66="Linux 6.6"
 
@@ -416,7 +418,7 @@ cmd_build() {   # $1 (opsional) = kernel_source yang langsung dipakai, tanpa pil
 }
 
 cmd_ulang() {
-    [ -f "$CONF" ] || die "Belum ada pilihan build sebelumnya - pilih dulu lewat menu 1."
+    [ -f "$CONF" ] || die "Belum ada pilihan build sebelumnya - pilih dulu lewat menu 1 atau 10."
     not_running
     ensure_wf
     echo "${c_in}== Pilihan build terakhir ==${c_0}"
@@ -431,7 +433,7 @@ main_menu() {
     local n last=""
     [ -f "$CONF" ] && last=$(python3 -c "import json;d=json.load(open('$CONF'));print(' '.join(x for x in (d.get('kernel_source','Linux 6.6' if d.get('_workflow') else ''), d.get('ksu_type','')) if x))" 2>/dev/null)
     echo "${c_in}== Build kernel ingres (POCO F4 GT) ==${c_0}"
-    echo "  1) Build kernel baru (pilih kernel, KernelSU & fitur)"
+    echo "  1) Build kernel MIX OS + root (langsung, tinggal pilih KernelSU & fitur)"
     echo "  2) Ulangi build terakhir${last:+ ${c_dm}($last)${c_0}}"
     echo "  3) Lihat progres build"
     echo "  4) Upload ulang hasil terakhir ke GoFile"
@@ -440,10 +442,12 @@ main_menu() {
     echo "  7) Build kernel LineageOS 24 A17 LTS (langsung, tinggal pilih KernelSU & fitur)"
     echo "  8) Buka layar build yang sedang berjalan"
     echo "  9) Build kernel Linux 6.6 + root (untuk ROM 6.6: EvoX 6.6 / RROS 6.6, fitur seperti MIX)"
+    echo " 10) Build kernel lain (Melt / LineageOS 24 / Stock HyperOS / Avalon, pilih sendiri)"
     echo "  0) Keluar"
     read -rp "Nomor [1]: " n
     case "${n:-1}" in
-        1) cmd_build ;;
+        1) cmd_build "$MIXOS_SRC" ;;
+        10) cmd_build ;;
         2) cmd_ulang ;;
         3) do_status ;;
         4) do_upload ;;
@@ -460,6 +464,7 @@ main_menu() {
 case "${1:-}" in
     "")            main_menu ;;
     build|baru)    cmd_build ;;
+    mixos|mix-os|mix|km) cmd_build "$MIXOS_SRC" ;;
     lts|kl|lineage-lts) cmd_build "$LTS_SRC" ;;
     k6|k66|66|linux66|kernel66) cmd_build "$K66" ;;
     ulang|lagi)    cmd_ulang ;;
@@ -469,5 +474,5 @@ case "${1:-}" in
     stop|berhenti) do_stop ;;
     bersih|clean)  do_bersih ;;
     _run)          run_inside ;;
-    *) die "Perintah '$1' tidak dikenal. Pilihan: build lts k6 ulang status layar upload stop bersih" ;;
+    *) die "Perintah '$1' tidak dikenal. Pilihan: mixos build lts k6 ulang status layar upload stop bersih" ;;
 esac
