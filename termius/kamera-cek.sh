@@ -26,6 +26,15 @@ layanan() {
     getprop | grep -iE 'init\.svc.*camera'
 }
 
+# Sensor yang terdeteksi layanan kamera: belakang utama imx686, ultra ov8856, depan imx596, makro gc02m1.
+# Nomor seri modulnya tidak ikut dicatat.
+sensor() {
+    getprop | grep -E 'camera\.mi\.module\.info'
+    for s in rearMain rearUltra rearMacro frontMain; do
+        if [ -n "$(getprop vendor.camera.sensor.$s.fuseID)" ]; then echo "$s: terbaca"; else echo "$s: TIDAK terbaca"; fi
+    done
+}
+
 # Buka kamera MIUI, catat, lalu kembali ke layar utama.
 coba() {
     mulai=$(date '+%m-%d %H:%M:%S.000')
@@ -61,6 +70,8 @@ coba() {
     echo "modul root: $(ls /data/adb/modules 2>/dev/null | tr '\n' ' ')"
     judul "LAYANAN"
     layanan
+    judul "SENSOR SEJAK BOOT"
+    sensor
     judul "SAKELAR PRIVASI KAMERA"
     c dumpsys sensor_privacy | head -40
     c cmd appops get "$APP" CAMERA
@@ -84,7 +95,7 @@ echo "2/3  Layanan kamera dimulai ulang, lalu dibuka sekali lagi."
 echo "     PERHATIKAN: kali ini gambarnya muncul atau tetap hitam?"
 c am force-stop "$APP" > /dev/null
 setprop ctl.restart "$PROV"; sleep 2; setprop ctl.restart cameraserver; sleep 5
-{ judul "SETELAH DIMULAI ULANG"; layanan; } >> "$F" 2>&1
+{ judul "SETELAH DIMULAI ULANG"; layanan; sensor; } >> "$F" 2>&1
 coba 2 >> "$F" 2>&1
 
 echo "3/3  Memeriksa berkas kamera di ROM..."
